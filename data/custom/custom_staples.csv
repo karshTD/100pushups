@@ -1,10 +1,10 @@
 food_id,name,aliases,category,base_unit,base_amount,calories_per_base,protein_per_base_g,carbs_per_base_g,fat_per_base_g,source,priority
-chicken_breast_boneless,"Chicken Breast (Boneless, Raw)","[""boneless chicken breast"", ""chicken breast"", ""raw chicken breast""]",custom_staple,g,100.0,120.0,22.5,0.0,2.6,custom,1
-chicken_breast_bone_in,"Chicken Breast (Bone-In, Raw)","[""bone in chicken breast"", ""chicken breast with bone""]",custom_staple,g,100.0,102.0,18.5,0.0,2.4,custom,1
-chicken_curry_cut,"Chicken Curry Cut (Bone-In, Skinless, Raw)","[""curry cut chicken"", ""chicken curry pieces""]",custom_staple,g,100.0,135.0,17.5,0.0,7.0,custom,1
-whole_egg_boiled,Whole Egg (Boiled),"[""boiled egg"", ""whole egg"", ""boiled whole egg"", ""anda""]",custom_staple,piece,1.0,77.0,6.3,0.6,5.3,custom,1
-egg_white_boiled,Egg White (Boiled),"[""boiled egg white"", ""egg whites"", ""egg white""]",custom_staple,piece,1.0,17.0,3.6,0.2,0.1,custom,1
-whey_shake_water,Whey Protein Shake (in Water),"[""whey shake"", ""whey with water"", ""1 scoop whey water""]",custom_staple,serving,1.0,120.0,24.0,3.0,1.5,custom,1
-whey_shake_milk_pb,Whey Protein Shake (Milk + Peanut Butter),"[""whey milk pb"", ""whey with milk and peanut butter""]",custom_staple,serving,1.0,365.0,35.5,18.0,16.5,custom,1
-white_rice_cooked,White Rice (Cooked),"[""cooked white rice"", ""steamed rice"", ""chawal"", ""boiled rice""]",custom_staple,g,100.0,130.0,2.7,28.2,0.3,custom,1
-paneer_raw,Paneer (Raw),"[""raw paneer"", ""cottage cheese"", ""fresh paneer""]",custom_staple,g,100.0,265.0,18.3,1.2,20.8,custom,1
+chicken_breast_boneless,"Chicken Breast (Boneless, Raw)","[""boneless chicken breast"", ""chicken breast"", ""raw chicken breast""]",custom_staple,g,100.0,120.0,22.5,0.0,2.6,CUSTOM,1
+chicken_breast_bone_in,"Chicken Breast (Bone-In, Raw)","[""bone in chicken breast"", ""chicken breast with bone""]",custom_staple,g,100.0,102.0,18.5,0.0,2.4,CUSTOM,1
+chicken_curry_cut,"Chicken Curry Cut (Bone-In, Skinless, Raw)","[""curry cut chicken"", ""chicken curry pieces""]",custom_staple,g,100.0,135.0,17.5,0.0,7.0,CUSTOM,1
+whole_egg_boiled,Whole Egg (Boiled),"[""boiled egg"", ""whole egg"", ""boiled whole egg"", ""anda""]",custom_staple,piece,1.0,77.0,6.3,0.6,5.3,CUSTOM,1
+egg_white_boiled,Egg White (Boiled),"[""boiled egg white"", ""egg whites"", ""egg white""]",custom_staple,piece,1.0,17.0,3.6,0.2,0.1,CUSTOM,1
+whey_shake_water,Whey Protein Shake (in Water),"[""whey shake"", ""whey with water"", ""1 scoop whey water""]",custom_staple,serving,1.0,120.0,24.0,3.0,1.5,CUSTOM,1
+whey_shake_milk_pb,Whey Protein Shake (Milk + Peanut Butter),"[""whey milk pb"", ""whey with milk and peanut butter""]",custom_staple,serving,1.0,365.0,35.5,18.0,16.5,CUSTOM,1
+white_rice_cooked,White Rice (Cooked),"[""cooked white rice"", ""steamed rice"", ""chawal"", ""boiled rice""]",custom_staple,g,100.0,130.0,2.7,28.2,0.3,CUSTOM,1
+paneer_raw,Paneer (Raw),"[""raw paneer"", ""cottage cheese"", ""fresh paneer""]",custom_staple,g,100.0,265.0,18.3,1.2,20.8,CUSTOM,1

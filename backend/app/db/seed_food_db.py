@@ -14,10 +14,17 @@ from typing import Any
 import pandas as pd
 
 try:
-    from app.db.connection import PROJECT_ROOT, get_connection, init_db
+    from app.config import CUSTOM_STAPLES_PATH, DB_PATH, RAW_DATA_DIR
+    from app.db.connection import get_connection, init_db
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from app.db.connection import PROJECT_ROOT, get_connection, init_db
+    from app.config import CUSTOM_STAPLES_PATH, DB_PATH, RAW_DATA_DIR
+    from app.db.connection import get_connection, init_db
+
+SOURCE_CUSTOM = "CUSTOM"
+SOURCE_IFCT = "ICMR_NIN_IFCT2017"
+SOURCE_INDB = "INDB_COOKED"
+SOURCE_PACKAGED = "FSSAI_PACKAGED"
 
 KJ_TO_KCAL = 4.184
 VALID_BASE_UNITS = {"g", "ml", "piece", "serving"}
@@ -36,7 +43,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 22.5,
         "carbs_per_base_g": 0.0,
         "fat_per_base_g": 2.6,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -50,7 +57,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 18.5,
         "carbs_per_base_g": 0.0,
         "fat_per_base_g": 2.4,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -64,7 +71,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 17.5,
         "carbs_per_base_g": 0.0,
         "fat_per_base_g": 7.0,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -78,7 +85,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 6.3,
         "carbs_per_base_g": 0.6,
         "fat_per_base_g": 5.3,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -92,7 +99,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 3.6,
         "carbs_per_base_g": 0.2,
         "fat_per_base_g": 0.1,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -106,7 +113,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 24.0,
         "carbs_per_base_g": 3.0,
         "fat_per_base_g": 1.5,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -120,7 +127,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 35.5,
         "carbs_per_base_g": 18.0,
         "fat_per_base_g": 16.5,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -134,7 +141,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 2.7,
         "carbs_per_base_g": 28.2,
         "fat_per_base_g": 0.3,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
     {
@@ -148,7 +155,7 @@ DEFAULT_CUSTOM_STAPLES: list[dict[str, Any]] = [
         "protein_per_base_g": 18.3,
         "carbs_per_base_g": 1.2,
         "fat_per_base_g": 20.8,
-        "source": "custom",
+        "source": SOURCE_CUSTOM,
         "priority": 1,
     },
 ]
@@ -436,10 +443,10 @@ def load_custom_staples(csv_path: Path) -> IngestionStats:
             "priority": ["priority"],
         },
     )
-    print(f"[custom] File: {csv_path.name} (seeded_defaults={seeded_default})")
+    print(f"[{SOURCE_CUSTOM}] File: {csv_path.name} (seeded_defaults={seeded_default})")
     print(f"         Detected columns: {col_map}")
 
-    stats = IngestionStats(source="custom", total_rows=len(df))
+    stats = IngestionStats(source=SOURCE_CUSTOM, total_rows=len(df))
     seen: dict[str, tuple[float, float, float | None, float | None, float, str]] = {}
 
     for _, row in df.iterrows():
@@ -484,7 +491,7 @@ def load_custom_staples(csv_path: Path) -> IngestionStats:
             protein=protein,
             carbs=carbs,
             fat=fat,
-            source="custom",
+            source=SOURCE_CUSTOM,
             priority=priority,
         )
     return stats
@@ -506,10 +513,10 @@ def load_ifct2017(csv_path: Path) -> IngestionStats:
         },
     )
     convert_kj = is_kj_energy_column(df, col_map)
-    print(f"[ifct2017] File: {csv_path.name} (energy_unit={'kJ->kcal' if convert_kj else 'kcal'})")
+    print(f"[{SOURCE_IFCT}] File: {csv_path.name} (energy_unit={'kJ->kcal' if convert_kj else 'kcal'})")
     print(f"           Detected columns: {col_map}")
 
-    stats = IngestionStats(source="ifct2017", total_rows=len(df))
+    stats = IngestionStats(source=SOURCE_IFCT, total_rows=len(df))
     seen: dict[str, tuple[float, float, float | None, float | None, float, str]] = {}
 
     for _, row in df.iterrows():
@@ -551,7 +558,7 @@ def load_ifct2017(csv_path: Path) -> IngestionStats:
             protein=protein,
             carbs=carbs,
             fat=fat,
-            source="ifct2017",
+            source=SOURCE_IFCT,
             priority=0,
         )
     return stats
@@ -560,9 +567,9 @@ def load_ifct2017(csv_path: Path) -> IngestionStats:
 def load_indb(xlsx_path: Path) -> IngestionStats:
     """Inspect all sheets in INDB.xlsx and ingest cooked Indian food compositions."""
     excel_file = pd.ExcelFile(xlsx_path, engine="openpyxl")
-    print(f"[indb] File: {xlsx_path.name} (sheets={excel_file.sheet_names})")
+    print(f"[{SOURCE_INDB}] File: {xlsx_path.name} (sheets={excel_file.sheet_names})")
 
-    stats = IngestionStats(source="indb")
+    stats = IngestionStats(source=SOURCE_INDB)
     seen: dict[str, tuple[float, float, float | None, float | None, float, str]] = {}
 
     for sheet_name in excel_file.sheet_names:
@@ -623,7 +630,7 @@ def load_indb(xlsx_path: Path) -> IngestionStats:
                 protein=protein,
                 carbs=carbs,
                 fat=fat,
-                source="indb",
+                source=SOURCE_INDB,
                 priority=0,
             )
     return stats
@@ -646,12 +653,12 @@ def load_packaged_foods(csv_path: Path) -> IngestionStats:
     )
     convert_kj = is_kj_energy_column(df, col_map)
     print(
-        f"[packaged_foods] File: {csv_path.name} "
+        f"[{SOURCE_PACKAGED}] File: {csv_path.name} "
         f"(energy_unit={'kJ->kcal' if convert_kj else 'kcal'})"
     )
     print(f"                 Detected columns: {col_map}")
 
-    stats = IngestionStats(source="packaged_foods", total_rows=len(df))
+    stats = IngestionStats(source=SOURCE_PACKAGED, total_rows=len(df))
     seen: dict[str, tuple[float, float, float | None, float | None, float, str]] = {}
 
     for _, row in df.iterrows():
@@ -696,7 +703,7 @@ def load_packaged_foods(csv_path: Path) -> IngestionStats:
             protein=protein,
             carbs=carbs,
             fat=fat,
-            source="packaged_foods",
+            source=SOURCE_PACKAGED,
             priority=0,
         )
     return stats
@@ -710,12 +717,20 @@ def upsert_all(conn: sqlite3.Connection, all_stats: list[IngestionStats]) -> Non
 
 
 def print_summary_and_samples(conn: sqlite3.Connection, all_stats: list[IngestionStats]) -> None:
-    """Print ingestion counts, skip totals, DB row counts, and 3 sample queries."""
+    """Print schema tables, ingestion counts, DB row counts, and 3 sample queries."""
+    tables = [
+        r["name"]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;"
+        ).fetchall()
+    ]
+    print(f"\n=== SQLite Tables Initialized ===\n  {tables}")
+
     print("\n=== Ingestion Summary ===")
     for st in all_stats:
         skipped = st.skipped_empty_name + st.skipped_missing_macros + st.skipped_duplicates
         print(
-            f"  {st.source:<15} | upserted={st.accepted:<4} | read={st.total_rows:<4} "
+            f"  {st.source:<18} | upserted={st.accepted:<4} | read={st.total_rows:<4} "
             f"| skipped={skipped} (empty_name={st.skipped_empty_name}, "
             f"invalid_macros={st.skipped_missing_macros}, exact_dup={st.skipped_duplicates}) "
             f"| disambiguated_slugs={st.disambiguated_ids}"
@@ -727,26 +742,26 @@ def print_summary_and_samples(conn: sqlite3.Connection, all_stats: list[Ingestio
     ).fetchall()
     total = 0
     for r in rows:
-        print(f"  {r['source']:<15}: {r['cnt']}")
+        print(f"  {r['source']:<18}: {r['cnt']}")
         total += r["cnt"]
-    print(f"  {'TOTAL':<15}: {total}")
+    print(f"  {'TOTAL':<18}: {total}")
 
     print("\n=== Sample Verification Queries ===")
     sample_queries = [
         (
             "Custom staple (chicken_breast_bone_in)",
-            "SELECT food_id, name, category, base_amount, base_unit, calories_per_base, protein_per_base_g, priority "
+            "SELECT food_id, name, category, base_amount, base_unit, calories_per_base, protein_per_base_g, source, priority "
             "FROM food_catalog WHERE food_id = 'chicken_breast_bone_in';",
         ),
         (
-            "Cooked Indian dish (INDB)",
-            "SELECT food_id, name, category, base_amount, base_unit, calories_per_base, protein_per_base_g, priority "
-            "FROM food_catalog WHERE source = 'indb' AND lower(name) LIKE '%paneer%' ORDER BY name LIMIT 1;",
+            "Cooked Indian dish (INDB_COOKED)",
+            "SELECT food_id, name, category, base_amount, base_unit, calories_per_base, protein_per_base_g, source, priority "
+            "FROM food_catalog WHERE source = 'INDB_COOKED' AND lower(name) LIKE '%paneer%' ORDER BY name LIMIT 1;",
         ),
         (
-            "Packaged FSSAI item",
-            "SELECT food_id, name, category, base_amount, base_unit, calories_per_base, protein_per_base_g, priority "
-            "FROM food_catalog WHERE source = 'packaged_foods' AND lower(name) LIKE '%hide & seek%' LIMIT 1;",
+            "Packaged FSSAI item (FSSAI_PACKAGED)",
+            "SELECT food_id, name, category, base_amount, base_unit, calories_per_base, protein_per_base_g, source, priority "
+            "FROM food_catalog WHERE source = 'FSSAI_PACKAGED' AND lower(name) LIKE '%hide & seek%' LIMIT 1;",
         ),
     ]
     for label, sql in sample_queries:
@@ -754,14 +769,15 @@ def print_summary_and_samples(conn: sqlite3.Connection, all_stats: list[Ingestio
         print(f"  [{label}] -> {dict(row) if row else 'NOT FOUND'}")
 
 
-def seed_database(db_path: Path | str | None = None) -> Path:
+def seed_database(db_path: Path = DB_PATH) -> Path:
     """Initialize SQLite schema and ingest all nutrition datasets into food_catalog."""
-    resolved_db = init_db(db_path)
+    resolved_db = Path(db_path).resolve()
+    init_db(resolved_db)
 
-    custom_path = PROJECT_ROOT / "data" / "custom" / "custom_staples.csv"
-    ifct_path = PROJECT_ROOT / "data" / "raw" / "ifct2017_compositions.csv"
-    indb_path = PROJECT_ROOT / "data" / "raw" / "INDB.xlsx"
-    packaged_path = PROJECT_ROOT / "data" / "raw" / "packaged_foods_india.csv"
+    custom_path = CUSTOM_STAPLES_PATH
+    ifct_path = RAW_DATA_DIR / "ifct2017_compositions.csv"
+    indb_path = RAW_DATA_DIR / "INDB.xlsx"
+    packaged_path = RAW_DATA_DIR / "packaged_foods_india.csv"
 
     all_stats = [
         load_custom_staples(custom_path),
