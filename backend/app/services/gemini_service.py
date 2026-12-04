@@ -50,6 +50,16 @@ def _get_gemini_config() -> tuple[str | None, str]:
     return resolved_key, model
 
 
+def _build_client(api_key: str) -> genai.Client:
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=8000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+
+
 def _build_fallback_summary(analytics_payload: dict[str, Any]) -> dict[str, Any]:
     nutrition = analytics_payload.get("nutrition") or {}
     streak = analytics_payload.get("streak") or {}
@@ -129,7 +139,7 @@ def parse_meal_text(raw_text: str) -> dict[str, Any]:
         }
 
     try:
-        client = genai.Client(api_key=api_key)
+        client = _build_client(api_key)
         response = client.models.generate_content(
             model=model,
             contents=raw_text.strip(),
@@ -222,8 +232,22 @@ def generate_coach_summary(analytics_payload: dict[str, Any]) -> dict[str, Any]:
         return _build_fallback_summary(analytics_payload)
 
     try:
-        client = genai.Client(api_key=api_key)
-        payload_json = json.dumps(analytics_payload, ensure_ascii=False)
+        client = _build_client(api_key)
+        progression = analytics_payload.get("progression") or {}
+        compact_payload = {
+            "user_id": analytics_payload.get("user_id"),
+            "display_name": analytics_payload.get("display_name"),
+            "target_date": analytics_payload.get("target_date"),
+            "nutrition": analytics_payload.get("nutrition"),
+            "streak": analytics_payload.get("streak"),
+            "muscle_heatmap": analytics_payload.get("muscle_heatmap"),
+            "progression": {
+                "total_sessions": progression.get("total_sessions", 0),
+                "total_volume_kg": progression.get("total_volume_kg", 0.0),
+                "recent_sessions": (progression.get("by_session") or [])[-5:],
+            },
+        }
+        payload_json = json.dumps(compact_payload, ensure_ascii=False)
         response = client.models.generate_content(
             model=model,
             contents=(

@@ -1,0 +1,433 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import {
+  EXERCISE_CATALOG,
+  getExerciseFullLabel,
+  normalizeExerciseKey,
+} from '../data/telemetry';
+import type {
+  ExerciseCatalogItem,
+  ExerciseKey,
+  MuscleId,
+  ProfileMode,
+  UserId,
+  UserTelemetry,
+} from '../types';
+import { BottomSheet, IOSToggle, Stepper } from './AppleControls';
+import { SegmentedControl } from './SegmentedControl';
+
+interface LogWorkoutModalProps {
+  open: boolean;
+  onClose: () => void;
+  profile: ProfileMode;
+  initialUser: UserId;
+  initialExercise: ExerciseKey;
+  initialMuscle?: MuscleId | null;
+  users: UserTelemetry[];
+  customExercises: ExerciseCatalogItem[];
+  onAddCustomExercise: (name: string, muscle: MuscleId, isBodyweight: boolean) => ExerciseCatalogItem;
+  onLogWorkout: (
+    userId: UserId,
+    payload: {
+      exercise: ExerciseKey;
+      exerciseName: string;
+      muscle: MuscleId;
+      weight: number;
+      reps: number;
+      sets: number;
+    }
+  ) => Promise<void>;
+}
+
+const MUSCLE_OPTIONS: { id: MuscleId; label: string }[] = [
+  { id: 'chest', label: 'Chest' },
+  { id: 'shoulders', label: 'Shoulders' },
+  { id: 'triceps', label: 'Triceps' },
+  { id: 'biceps', label: 'Biceps' },
+  { id: 'back', label: 'Back' },
+  { id: 'core', label: 'Core' },
+  { id: 'quads', label: 'Quads' },
+  { id: 'hamstrings', label: 'Hamstrings' },
+];
+
+export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
+  open,
+  onClose,
+  profile,
+  initialUser,
+  initialExercise,
+  initialMuscle,
+  users,
+  customExercises,
+  onAddCustomExercise,
+  onLogWorkout,
+}) => {
+  const [targetUser, setTargetUser] = useState<UserId>(initialUser);
+  const [exerciseInput, setExerciseInput] = useState('');
+  const [muscle, setMuscle] = useState<MuscleId>('chest');
+  const [isBodyweight, setIsBodyweight] = useState(false);
+  const [weight, setWeight] = useState(80);
+  const [reps, setReps] = useState(8);
+  const [sets, setSets] = useState(4);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [addedFeedback, setAddedFeedback] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const activeUserObj = users.find((u) => u.id === targetUser) ?? users[0];
+
+  const fullCatalog = useMemo(() => {
+    const merged: ExerciseCatalogItem[] = [...customExercises, ...EXERCISE_CATALOG];
+    const seen = new Set(merged.map((m) => m.key));
+    Object.keys(activeUserObj.progression).forEach((k) => {
+      if (!seen.has(k)) {
+        const lastWorkout = activeUserObj.workouts.find((w) => w.exercise === k);
+        merged.unshift({
+          key: k,
+          label: activeUserObj.exerciseLabels[k] || getExerciseFullLabel(k),
+          shortLabel: activeUserObj.exerciseLabels[k] || getExerciseFullLabel(k),
+          muscle: lastWorkout?.muscle ?? 'chest',
+          isCustom: true,
+        });
+        seen.add(k);
+      }
+    });
+    return merged;
+  }, [customExercises, activeUserObj]);
+
+  useEffect(() => {
+    if (!open) return;
+    const candidateId = profile === 'compare' ? initialUser : profile;
+    const userObj = users.find((u) => u.id === candidateId) ?? users[0];
+    setTargetUser(userObj.id);
+
+    const catalogItem = [...customExercises, ...EXERCISE_CATALOG].find(
+      (c) => c.key === initialExercise
+    );
+    const resolvedLabel = getExerciseFullLabel(
+      initialExercise,
+      userObj.exerciseLabels,
+      customExercises
+    );
+    setExerciseInput(resolvedLabel);
+    setMuscle(initialMuscle ?? catalogItem?.muscle ?? 'chest');
+
+    const pts = userObj.progression[initialExercise]?.session;
+    const last = pts?.[pts.length - 1];
+    if (last) {
+      setIsBodyweight(last.w === 0);
+      setWeight(last.w);
+      setReps(last.r);
+    } else if (catalogItem?.isBodyweight) {
+      setIsBodyweight(true);
+      setWeight(0);
+      setReps(15);
+    } else {
+      setIsBodyweight(false);
+      setWeight(40);
+      setReps(10);
+    }
+    setSets(4);
+    setShowSuggestions(false);
+    setAddedFeedback('');
+    setError('');
+  }, [open, profile, initialUser, initialExercise, initialMuscle, users, customExercises]);
+
+  const trimmedQuery = exerciseInput.trim();
+
+  const filteredSuggestions = useMemo(() => {
+    const q = trimmedQuery.toLowerCase();
+    if (!q) return fullCatalog;
+    return fullCatalog.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.shortLabel.toLowerCase().includes(q) ||
+        item.muscle.toLowerCase().includes(q)
+    );
+  }, [fullCatalog, trimmedQuery]);
+
+  const hasExactMatch = useMemo(() => {
+    if (!trimmedQuery) return true;
+    const q = trimmedQuery.toLowerCase();
+    return fullCatalog.some(
+      (item) =>
+        item.label.toLowerCase() === q ||
+        item.shortLabel.toLowerCase() === q ||
+        item.key === normalizeExerciseKey(trimmedQuery, customExercises)
+    );
+  }, [fullCatalog, trimmedQuery, customExercises]);
+
+  const applyExerciseSelection = (item: ExerciseCatalogItem) => {
+    setExerciseInput(item.label);
+    setMuscle(item.muscle);
+    setShowSuggestions(false);
+    setAddedFeedback('');
+    const pts = activeUserObj.progression[item.key]?.session;
+    const last = pts?.[pts.length - 1];
+    if (last) {
+      setIsBodyweight(last.w === 0);
+      setWeight(last.w);
+      setReps(last.r);
+    } else if (item.isBodyweight) {
+      setIsBodyweight(true);
+      setWeight(0);
+      setReps(15);
+    } else {
+      setIsBodyweight(false);
+      if (weight === 0) setWeight(40);
+    }
+  };
+
+  const handleSaveNewToLibrary = () => {
+    if (trimmedQuery.length < 2) return;
+    const created = onAddCustomExercise(trimmedQuery, muscle, isBodyweight);
+    setExerciseInput(created.label);
+    setShowSuggestions(false);
+    setAddedFeedback(`Saved "${created.label}" to library.`);
+  };
+
+  const effectiveWeight = isBodyweight || weight === 0 ? activeUserObj.metrics.weightKg : weight;
+  const tonnageAdded = ((effectiveWeight * reps * sets) / 1000).toFixed(2);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trimmedQuery) {
+      setError('Enter or select an exercise.');
+      return;
+    }
+
+    const exerciseKey = normalizeExerciseKey(trimmedQuery, customExercises);
+    const matched = fullCatalog.find((c) => c.key === exerciseKey);
+    if (!matched) {
+      onAddCustomExercise(trimmedQuery, muscle, isBodyweight);
+    }
+
+    setError('');
+    setIsSubmitting(true);
+    try {
+      await onLogWorkout(targetUser, {
+        exercise: exerciseKey,
+        exerciseName: matched ? matched.shortLabel : trimmedQuery,
+        muscle,
+        weight: isBodyweight ? 0 : weight,
+        reps,
+        sets,
+      });
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to log workout session.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title="Log Workout"
+      subtitle={`Estimated volume +${tonnageAdded}t`}
+      disableDismiss={isSubmitting}
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        {/* Grouped Inset List 1: Profile, Exercise, Muscle */}
+        <div className="rounded-[20px] bg-[var(--surface-1)] divide-y divide-[var(--separator)]">
+          <div className="min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-4">
+            <span className="text-[15px] font-medium text-[var(--text-primary)]">Profile</span>
+            {users.length <= 3 ? (
+              <SegmentedControl<UserId>
+                ariaLabel="Workout profile"
+                size="compact"
+                value={activeUserObj.id}
+                onChange={setTargetUser}
+                options={users.map((u) => ({ value: u.id, label: u.label }))}
+              />
+            ) : (
+              <select
+                aria-label="Workout profile"
+                value={activeUserObj.id}
+                onChange={(e) => setTargetUser(e.target.value)}
+                className="min-h-[44px] bg-transparent text-right text-[15px] font-medium text-[var(--accent)] cursor-pointer focus:outline-none"
+              >
+                {users.map((u) => (
+                  <option
+                    key={u.id}
+                    value={u.id}
+                    className="bg-[var(--surface-1)] text-[var(--text-primary)]"
+                  >
+                    {u.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="px-4 py-3 relative">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="workout-exercise-input"
+                className="text-[13px] font-medium text-[var(--text-secondary)]"
+              >
+                Exercise
+              </label>
+              {!hasExactMatch && trimmedQuery.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={handleSaveNewToLibrary}
+                  className="pressable text-[13px] font-medium text-[var(--accent)] cursor-pointer min-h-[32px] inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Save to Library
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+              <input
+                id="workout-exercise-input"
+                type="text"
+                autoComplete="off"
+                value={exerciseInput}
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 160)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setExerciseInput(val);
+                  setShowSuggestions(true);
+                  setAddedFeedback('');
+                  const exact = fullCatalog.find(
+                    (s) => s.label.toLowerCase() === val.trim().toLowerCase()
+                  );
+                  if (exact) setMuscle(exact.muscle);
+                }}
+                placeholder="Peck Decks, Weighted Squats, BW Squats..."
+                className="w-full min-h-[44px] bg-transparent text-[17px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+              />
+            </div>
+
+            {showSuggestions && (
+              <div className="mt-2 max-h-48 overflow-y-auto rounded-[12px] bg-[var(--surface-2)] divide-y divide-[var(--separator)]">
+                {!hasExactMatch && trimmedQuery.length >= 2 && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleSaveNewToLibrary}
+                    className="w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-left text-[var(--accent)] font-medium text-[14px] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Plus className="w-4 h-4" />
+                      Add &ldquo;{trimmedQuery}&rdquo;
+                    </span>
+                    <span className="text-[13px] capitalize text-[var(--text-secondary)]">
+                      {muscle}
+                    </span>
+                  </button>
+                )}
+
+                {filteredSuggestions.slice(0, 12).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyExerciseSelection(item)}
+                    className="w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-left hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                  >
+                    <span className="text-[15px] text-[var(--text-primary)]">{item.label}</span>
+                    <span className="text-[13px] text-[var(--text-secondary)] capitalize">
+                      {item.muscle}
+                      {item.isBodyweight ? ' · BW' : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {addedFeedback && (
+              <p className="text-[13px] text-[var(--accent-green)] mt-1">{addedFeedback}</p>
+            )}
+          </div>
+
+          <div className="min-h-[54px] px-4 py-2 flex items-center justify-between gap-4">
+            <label
+              htmlFor="workout-muscle"
+              className="text-[15px] font-medium text-[var(--text-primary)]"
+            >
+              Muscle Group
+            </label>
+            <select
+              id="workout-muscle"
+              value={muscle}
+              onChange={(e) => setMuscle(e.target.value as MuscleId)}
+              className="min-h-[44px] bg-transparent text-[15px] text-[var(--accent)] font-medium text-right focus:outline-none cursor-pointer"
+            >
+              {MUSCLE_OPTIONS.map((m) => (
+                <option key={m.id} value={m.id} className="bg-[var(--surface-1)] text-[var(--text-primary)]">
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Grouped Inset List 2: Weight / Reps / Sets Matrix with Native Steppers */}
+        <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden divide-y divide-[var(--separator)]">
+          <div className="min-h-[54px] px-4 py-1.5 flex items-center justify-between gap-4">
+            <span className="text-[15px] font-medium text-[var(--text-primary)]">
+              Bodyweight Only
+            </span>
+            <IOSToggle
+              checked={isBodyweight}
+              onChange={(next) => {
+                setIsBodyweight(next);
+                if (next) setWeight(0);
+                else if (weight === 0) setWeight(40);
+              }}
+              ariaLabel="Toggle bodyweight only"
+            />
+          </div>
+
+          {!isBodyweight && (
+            <div className="min-h-[56px] px-4 py-1.5 flex items-center justify-between gap-4">
+              <span className="text-[15px] font-medium text-[var(--text-primary)]">Weight</span>
+              <Stepper
+                value={weight}
+                onChange={setWeight}
+                min={0}
+                max={400}
+                step={2.5}
+                unit="kg"
+                ariaLabel="weight in kilograms"
+              />
+            </div>
+          )}
+
+          <div className="min-h-[56px] px-4 py-1.5 flex items-center justify-between gap-4">
+            <span className="text-[15px] font-medium text-[var(--text-primary)]">Reps</span>
+            <Stepper value={reps} onChange={setReps} min={1} max={100} step={1} ariaLabel="reps" />
+          </div>
+
+          <div className="min-h-[56px] px-4 py-1.5 flex items-center justify-between gap-4">
+            <span className="text-[15px] font-medium text-[var(--text-primary)]">Sets</span>
+            <Stepper value={sets} onChange={setSets} min={1} max={20} step={1} ariaLabel="sets" />
+          </div>
+        </div>
+
+        {error && (
+          <p className="text-[13px] text-[var(--accent-red)] px-1" role="alert">
+            {error}
+          </p>
+        )}
+
+        {/* Single Filled Primary Button */}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="pressable w-full min-h-[52px] rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold cursor-pointer disabled:opacity-50"
+        >
+          {isSubmitting ? 'Logging Session...' : 'Log Session'}
+        </button>
+      </form>
+    </BottomSheet>
+  );
+};

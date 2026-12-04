@@ -1,0 +1,724 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>100pushups — Minimalist Telemetry</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="82d921bfc6c480f3===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'muscle-cold': '#3B82F6',
+        'muscle-warm': '#EF4444',
+        'muscle-peak': '#B91C1C',
+        'streak-cyan': '#22D3EE',
+        'success': '#22C55E',
+        'warning': '#F59E0B',
+        'light-primary': '#0058BE',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#2170E4',
+        'light-on-primary-container': '#FEFCFF',
+        'light-secondary': '#B61722',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DA3437',
+        'light-on-secondary-container': '#FFFBFF',
+        'light-tertiary': '#B6191A',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-background': '#F9F9FD',
+        'light-on-background': '#1A1C1F',
+        'light-surface': '#F9F9FD',
+        'light-surface-container-low': '#F3F3F7',
+        'light-surface-container': '#EEEDF2',
+        'light-surface-container-high': '#E8E8EC',
+        'light-on-surface': '#1A1C1F',
+        'light-on-surface-variant': '#424754',
+        'light-outline': '#727785',
+        'light-outline-variant': '#C2C6D6',
+        'dark-primary': '#ADC6FF',
+        'dark-on-primary': '#002E6A',
+        'dark-primary-container': '#3B82F6',
+        'dark-on-primary-container': '#1E1E1E',
+        'dark-secondary': '#FFB3AD',
+        'dark-on-secondary': '#68000A',
+        'dark-secondary-container': '#EF4444',
+        'dark-on-secondary-container': '#1C1C1C',
+        'dark-tertiary': '#FFB4AB',
+        'dark-on-tertiary': '#690005',
+        'dark-tertiary-container': '#B91C1C',
+        'dark-on-tertiary-container': '#FFFFFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-background': '#0D0F12',
+        'dark-on-background': '#F1F3F6',
+        'dark-surface': '#0D0F12',
+        'dark-surface-container-lowest': '#090B0D',
+        'dark-surface-container-low': '#14171C',
+        'dark-surface-container': '#181B21',
+        'dark-surface-container-high': '#1F232B',
+        'dark-surface-container-highest': '#272C36',
+        'dark-on-surface': '#F1F3F6',
+        'dark-on-surface-variant': '#9CA3B4',
+        'dark-outline': '#6B7280',
+        'dark-outline-variant': '#262B35',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'section': '40px',
+      },
+      fontFamily: {
+        'display': ['"Hubot Sans"', 'sans-serif'],
+        'headline': ['"Hubot Sans"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '40px', letterSpacing: '-0.75px', fontWeight: '800' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-metric': ['22px', { lineHeight: '26px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'flame-pulse': '2400ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'flame-pulse': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'flame-pulse': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wght@600;700;800&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+
+    @keyframes flameFlicker {
+      0%, 100% { transform: scaleY(1) scaleX(1) translateY(0); opacity: 0.92; }
+      50% { transform: scaleY(1.07) scaleX(0.95) translateY(-1px); opacity: 1; }
+    }
+    @keyframes flameCore {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.1) translateY(-0.5px); opacity: 1; }
+    }
+    @keyframes musclePulse {
+      0%, 100% { opacity: 0.86; }
+      50% { opacity: 1; }
+    }
+
+    .animate-flame-outer {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: flameFlicker 2.4s ease-in-out infinite;
+    }
+    .animate-flame-core {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: flameCore 1.8s ease-in-out infinite;
+    }
+    .muscle-zone {
+      cursor: pointer;
+      transition: opacity 120ms ease-out, filter 120ms ease-out;
+    }
+    .muscle-zone:hover {
+      filter: brightness(1.28);
+    }
+    .muscle-peak-pulse {
+      animation: musclePulse 2.2s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .animate-flame-outer, .animate-flame-core, .muscle-peak-pulse {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-muscle-cold/30 selection:text-dark-on-surface" style="background-image: radial-gradient(circle at 15% 20%, rgba(59, 130, 246, 0.22) 0%, transparent 45%), radial-gradient(circle at 85% 25%, rgba(239, 68, 68, 0.18) 0%, transparent 42%), radial-gradient(circle at 50% 90%, rgba(34, 211, 238, 0.14) 0%, transparent 50%), linear-gradient(135deg, #0D0F12 0%, #111622 50%, #150F16 100%);">
+  <div class="min-h-screen flex flex-col max-w-[1440px] mx-auto px-xl py-lg gap-lg relative">
+
+    <!-- TOP BAR -->
+    <header class="w-full flex items-center justify-between gap-lg bg-dark-surface-container-low/75 backdrop-blur-md border border-dark-outline-variant rounded-md px-lg py-md">
+      <!-- Left: Brand + Profile Pill -->
+      <div class="flex items-center gap-lg">
+        <div class="flex items-center gap-sm">
+          <div class="w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline flex items-center justify-center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="2" y="8" width="2.5" height="8" rx="1" fill="#22D3EE"></rect>
+              <rect x="5" y="6" width="2.5" height="12" rx="1" fill="#3B82F6"></rect>
+              <rect x="7.5" y="10.75" width="9" height="2.5" rx="0.75" fill="#F1F3F6"></rect>
+              <rect x="16.5" y="6" width="2.5" height="12" rx="1" fill="#EF4444"></rect>
+              <rect x="19.5" y="8" width="2.5" height="8" rx="1" fill="#B91C1C"></rect>
+            </svg>
+          </div>
+          <div class="flex items-baseline gap-0.5">
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-streak-cyan tracking-tight">100</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-dark-on-surface uppercase tracking-wide">pushups</span>
+          </div>
+        </div>
+
+        <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+          <div role="tablist" aria-label="Profile switcher" class="inline-flex items-center p-xs rounded-full bg-dark-surface-container/80 border border-dark-outline-variant gap-xs">
+            <button role="tab" data-profile="userA" aria-selected="true" tabindex="0" class="profile-tab px-md py-xs rounded-full bg-dark-surface-container-highest text-dark-on-surface border border-dark-outline-variant transition-colors duration-state-change flex items-center gap-xs">
+              <span class="w-2 h-2 rounded-full bg-muscle-cold" aria-hidden="true"></span>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">User A</span>
+            </button>
+            <button role="tab" data-profile="userB" aria-selected="false" tabindex="-1" class="profile-tab px-md py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface border border-transparent transition-colors duration-state-change flex items-center gap-xs">
+              <span class="w-2 h-2 rounded-full bg-muscle-warm" aria-hidden="true"></span>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">User B</span>
+            </button>
+            <button role="tab" data-profile="compare" aria-selected="false" tabindex="-1" class="profile-tab px-md py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface border border-transparent transition-colors duration-state-change flex items-center gap-xs">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">compare_arrows</span>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">A/B</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Quick-Action Triggers -->
+      <div class="flex items-center gap-sm">
+        <button id="btn-log-meal" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-xs px-lg py-sm rounded-full bg-dark-surface-container/80 border border-dark-outline-variant text-dark-on-surface hover:border-streak-cyan transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px] text-success" aria-hidden="true">add</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Meal</span>
+        </button>
+        <button id="btn-log-workout" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-xs px-lg py-sm rounded-full bg-dark-surface-container/80 border border-dark-outline-variant text-dark-on-surface hover:border-muscle-warm transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px] text-muscle-warm" aria-hidden="true">add</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Workout</span>
+        </button>
+      </div>
+
+      <!-- Right: Hover-Driven Streak Flame -->
+      <div class="relative group">
+        <button type="button" id="streak-trigger" aria-label="Streak details" class="inline-flex items-center gap-sm px-md py-xs rounded-full bg-dark-surface-container/80 border border-dark-outline-variant hover:border-muscle-warm transition-colors duration-state-change">
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path id="flame-outer-path" class="animate-flame-outer" d="M16 3C16 3 24 10.5 24 18.5C24 23.2 20.4 27 16 27C11.6 27 8 23.2 8 18.5C8 14.3 10.7 10.5 12.2 9C12.2 12 14 13.5 14 13.5C14 13.5 13.5 8 16 3Z" fill="#EF4444"></path>
+            <path id="flame-mid-path" class="animate-flame-outer" d="M16 9.5C16 9.5 21 14.5 21 19.5C21 22.8 18.8 25.5 16 25.5C13.2 25.5 11 22.8 11 19.5C11 16.5 13 13.5 14 12.5C14 14.5 15.2 15.5 15.2 15.5C15.2 15.5 14.8 12.2 16 9.5Z" fill="#B91C1C"></path>
+            <path id="flame-core-path" class="animate-flame-core" d="M16 15.5C16 15.5 18.5 18.2 18.5 21C18.5 22.7 17.4 24 16 24C14.6 24 13.5 22.7 13.5 21C13.5 19.1 14.9 17 16 15.5Z" fill="#22D3EE"></path>
+          </svg>
+          <span id="streak-days-num" data-design-text-token="headline-md" class="font-mono text-headline-md text-dark-on-surface tabular-nums">24</span>
+        </button>
+
+        <!-- Hover Popover Card for Tier & Week Pips -->
+        <div class="hidden group-hover:flex group-focus-within:flex flex-col gap-sm absolute right-0 top-full mt-sm w-60 p-md rounded-md bg-dark-surface-container-highest/95 backdrop-blur-md border border-dark-outline z-40">
+          <div class="flex items-center justify-between">
+            <span id="popover-streak-days" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">24 Day Streak</span>
+            <span id="popover-tier" class="font-label text-label-sm text-dark-secondary">Tier 2</span>
+          </div>
+          <div id="streak-pips" class="flex items-center gap-xs">
+            <span class="flex-1 h-1.5 rounded-full bg-streak-cyan"></span>
+            <span class="flex-1 h-1.5 rounded-full bg-muscle-warm"></span>
+            <span class="flex-1 h-1.5 rounded-full bg-dark-surface-container"></span>
+            <span class="flex-1 h-1.5 rounded-full bg-dark-surface-container"></span>
+          </div>
+          <span class="font-body text-body-sm text-dark-on-surface-variant">Evolves every 21 days · Next at 42d</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN CANVAS: Tighter Rhythm, Larger Typography & Visuals -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-lg items-stretch">
+
+      <!-- CENTERPIECE (5 cols): Interactive Body Silhouette -->
+      <section class="lg:col-span-5 flex flex-col items-center justify-center relative bg-dark-surface-container-low/70 backdrop-blur-md border border-dark-outline-variant rounded-lg p-xl">
+        <!-- Front / Back Pill in Top-Right Corner -->
+        <div class="absolute top-lg right-lg inline-flex items-center p-xs rounded-full bg-dark-surface-container/90 border border-dark-outline-variant gap-xs">
+          <button type="button" data-view="front" class="anatomy-tab px-md py-xs rounded-full bg-dark-surface-container-highest text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">Front</button>
+          <button type="button" data-view="back" class="anatomy-tab px-md py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">Back</button>
+        </div>
+
+        <!-- Silhouette SVG Stage -->
+        <div id="silhouette-stage" class="w-full flex items-center justify-center">
+          <!-- Bespoke Vector Silhouette rendered by JS -->
+        </div>
+
+        <!-- Floating Glassmorphism Muscle Hover Tooltip -->
+        <div id="muscle-tooltip" class="hidden pointer-events-none absolute z-30 px-md py-sm rounded-md bg-dark-surface-container-highest/90 backdrop-blur-md border border-dark-outline flex items-center gap-md">
+          <span id="mt-dot" class="w-3 h-3 rounded-full bg-muscle-peak shrink-0"></span>
+          <div class="flex flex-col">
+            <div class="flex items-baseline gap-sm">
+              <span id="mt-name" class="font-title text-title-md text-dark-on-surface">Shoulders</span>
+              <span id="mt-hits" class="font-mono text-mono-sm text-dark-primary tabular-nums">3x</span>
+            </div>
+            <span id="mt-date" class="font-body text-body-sm text-dark-on-surface-variant">Last: Yesterday</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT STACK (7 cols): Progression Curve + Macro Rings -->
+      <section class="lg:col-span-7 flex flex-col gap-lg">
+
+        <!-- Minimalist Strength Progression Curve -->
+        <div class="flex-1 bg-dark-surface-container-low/70 backdrop-blur-md border border-dark-outline-variant rounded-lg p-xl flex flex-col justify-between gap-lg relative">
+          <div class="flex items-center justify-between gap-md">
+            <!-- Exercise Pills -->
+            <div class="flex items-center gap-sm">
+              <button type="button" data-exercise="bench" class="exercise-btn px-md py-xs rounded-full bg-dark-surface-container-highest border border-dark-outline text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">Bench</button>
+              <button type="button" data-exercise="squat" class="exercise-btn px-md py-xs rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">Squat</button>
+              <button type="button" data-exercise="curl" class="exercise-btn px-md py-xs rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">Curl</button>
+            </div>
+
+            <!-- S / W Toggle -->
+            <div class="inline-flex items-center p-xs rounded-full bg-dark-surface-container/90 border border-dark-outline-variant gap-xs">
+              <button type="button" data-granularity="session" class="granularity-tab px-md py-xs rounded-full bg-dark-surface-container-highest text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">S</button>
+              <button type="button" data-granularity="week" class="granularity-tab px-md py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface text-label-lg font-label transition-colors duration-state-change">W</button>
+            </div>
+          </div>
+
+          <div id="chart-container" class="relative w-full h-[270px]">
+            <!-- Pure SVG Curve -->
+          </div>
+
+          <!-- Hover-to-Reveal Chart Tooltip -->
+          <div id="chart-tooltip" class="hidden pointer-events-none absolute z-30 px-md py-sm rounded-md bg-dark-surface-container-highest/90 backdrop-blur-md border border-dark-outline">
+            <div id="tooltip-label" class="font-mono text-body-sm text-dark-on-surface-variant tabular-nums">S6</div>
+            <div id="tooltip-value" class="font-mono text-title-md text-dark-on-surface tabular-nums">77.5 kg × 8</div>
+            <div id="tooltip-compare" class="hidden font-mono text-body-sm text-dark-secondary tabular-nums">B: 92.5 kg × 6</div>
+          </div>
+        </div>
+
+        <!-- Macro Rings (Larger Rings + Larger Numbers) -->
+        <div class="grid grid-cols-2 gap-lg">
+          <!-- Protein Ring -->
+          <div class="relative group bg-dark-surface-container-low/70 backdrop-blur-md border border-dark-outline-variant rounded-lg p-xl flex items-center justify-center gap-lg cursor-default">
+            <div class="relative w-28 h-28 flex items-center justify-center">
+              <svg class="w-28 h-28 -rotate-90" viewBox="0 0 112 112" aria-hidden="true">
+                <circle cx="56" cy="56" r="46" fill="none" stroke="#1F232B" stroke-width="7"></circle>
+                <circle id="protein-ring" cx="56" cy="56" r="46" fill="none" stroke="#22C55E" stroke-width="7" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="16"></circle>
+              </svg>
+              <span id="protein-hit" data-design-text-token="mono-metric" class="absolute font-mono text-mono-metric text-dark-on-surface tabular-nums">168g</span>
+            </div>
+            <div class="flex flex-col gap-xs">
+              <span class="material-symbols-outlined text-[24px] text-success" aria-hidden="true">egg_alt</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface-variant">Protein</span>
+            </div>
+
+            <!-- Hover Breakdown -->
+            <div class="hidden group-hover:flex flex-col gap-xs absolute bottom-full mb-sm left-1/2 -translate-x-1/2 px-md py-sm rounded-md bg-dark-surface-container-highest/95 backdrop-blur-md border border-dark-outline whitespace-nowrap z-30">
+              <span id="protein-hover-detail" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">168g / 175g · 96%</span>
+              <span id="protein-hover-rem" class="font-body text-body-sm text-success tabular-nums">7g remaining</span>
+            </div>
+          </div>
+
+          <!-- Calorie Ring -->
+          <div class="relative group bg-dark-surface-container-low/70 backdrop-blur-md border border-dark-outline-variant rounded-lg p-xl flex items-center justify-center gap-lg cursor-default">
+            <div class="relative w-28 h-28 flex items-center justify-center">
+              <svg class="w-28 h-28 -rotate-90" viewBox="0 0 112 112" aria-hidden="true">
+                <circle cx="56" cy="56" r="46" fill="none" stroke="#1F232B" stroke-width="7"></circle>
+                <circle id="calorie-ring" cx="56" cy="56" r="46" fill="none" stroke="#22D3EE" stroke-width="7" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="18"></circle>
+              </svg>
+              <span id="calorie-hit" data-design-text-token="mono-metric" class="absolute font-mono text-mono-metric text-dark-on-surface tabular-nums">2,140</span>
+            </div>
+            <div class="flex flex-col gap-xs">
+              <span class="material-symbols-outlined text-[24px] text-streak-cyan" aria-hidden="true">local_fire_department</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface-variant">Calories</span>
+            </div>
+
+            <!-- Hover Breakdown -->
+            <div class="hidden group-hover:flex flex-col gap-xs absolute bottom-full mb-sm left-1/2 -translate-x-1/2 px-md py-sm rounded-md bg-dark-surface-container-highest/95 backdrop-blur-md border border-dark-outline whitespace-nowrap z-30">
+              <span id="calorie-hover-detail" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">2,140 / 2,250 kcal</span>
+              <span id="calorie-hover-pct" class="font-body text-body-sm text-dark-primary tabular-nums">95% of daily budget</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- COLLAPSED AI COACH FLOATING PILL -->
+    <div class="fixed bottom-lg right-lg z-40">
+      <button id="ai-pill-trigger" type="button" class="inline-flex items-center gap-sm px-lg py-sm rounded-full bg-dark-surface-container-high/95 backdrop-blur-md border border-dark-outline text-dark-on-surface hover:border-streak-cyan transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[20px] text-streak-cyan" aria-hidden="true">auto_awesome</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md">AI Insights</span>
+      </button>
+    </div>
+
+    <!-- EXPANDABLE AI COACH OVERLAY DRAWER (Hidden by Default) -->
+    <div id="ai-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-dark-surface/70" role="dialog" aria-modal="true" aria-labelledby="ai-drawer-title">
+      <aside class="w-full max-w-[420px] min-h-screen bg-dark-surface-container-low border-l border-dark-outline-variant p-xl flex flex-col gap-lg">
+        <div class="flex items-center justify-between pb-md border-b border-dark-outline-variant">
+          <div class="flex items-center gap-sm">
+            <span class="material-symbols-outlined text-[18px] text-muscle-cold" aria-hidden="true">auto_awesome</span>
+            <h2 id="ai-drawer-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">AI Coach Insights</h2>
+          </div>
+          <button id="ai-drawer-close" type="button" aria-label="Close AI Insights" class="inline-flex items-center justify-center w-8 h-8 rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="w-full rounded border border-dark-outline-variant bg-dark-surface-container">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-dark-outline-variant bg-dark-surface-container-high">
+                <th scope="col" class="px-sm py-sm"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Metric</span></th>
+                <th scope="col" class="px-sm py-sm text-right"><span class="font-label text-label-sm text-dark-primary uppercase">User A</span></th>
+                <th scope="col" class="px-sm py-sm text-right"><span class="font-label text-label-sm text-dark-secondary uppercase">User B</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-dark-outline-variant">
+              <tr><td class="px-sm py-sm font-body text-body-sm text-dark-on-surface-variant">Volume</td><td class="px-sm py-sm text-right font-mono text-mono-sm tabular-nums">14.3t</td><td class="px-sm py-sm text-right font-mono text-mono-sm tabular-nums">16.9t</td></tr>
+              <tr><td class="px-sm py-sm font-body text-body-sm text-dark-on-surface-variant">Streak</td><td class="px-sm py-sm text-right font-mono text-mono-sm tabular-nums">24d</td><td class="px-sm py-sm text-right font-mono text-mono-sm tabular-nums">45d</td></tr>
+              <tr><td class="px-sm py-sm font-body text-body-sm text-dark-on-surface-variant">Lagging (0x)</td><td class="px-sm py-sm text-right font-body text-body-sm text-dark-primary">Triceps</td><td class="px-sm py-sm text-right font-body text-body-sm text-dark-primary">Hamstrings</td></tr>
+              <tr><td class="px-sm py-sm font-body text-body-sm text-dark-on-surface-variant">Avg Protein</td><td class="px-sm py-sm text-right font-mono text-mono-sm text-success tabular-nums">168g</td><td class="px-sm py-sm text-right font-mono text-mono-sm text-warning tabular-nums">182g</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul id="coach-bullets" class="flex flex-col gap-md"></ul>
+      </aside>
+    </div>
+
+  </div>
+
+  <script>
+    const state = { profile: 'userA', anatomyView: 'front', exercise: 'bench', granularity: 'session' };
+
+    const users = {
+      userA: {
+        streakDays: 24, tier: 'Tier 2', pipsFilled: 2,
+        proteinHit: 168, proteinTarget: 175, calorieHit: 2140, calorieTarget: 2250,
+        muscles: {
+          chest: { name: 'Chest', hits: 1, last: '2d ago' },
+          shoulders: { name: 'Shoulders', hits: 3, last: 'Yesterday' },
+          triceps: { name: 'Triceps', hits: 0, last: '6d ago' },
+          biceps: { name: 'Biceps', hits: 1, last: '3d ago' },
+          back: { name: 'Back', hits: 2, last: 'Yesterday' },
+          core: { name: 'Core', hits: 1, last: '2d ago' },
+          quads: { name: 'Quads', hits: 2, last: '3d ago' },
+          hamstrings: { name: 'Hamstrings', hits: 1, last: '3d ago' }
+        },
+        progression: {
+          bench: {
+            session: [{ l: 'S1', w: 65, r: 8 }, { l: 'S2', w: 67.5, r: 8 }, { l: 'S3', w: 70, r: 7 }, { l: 'S4', w: 72.5, r: 8 }, { l: 'S5', w: 75, r: 7 }, { l: 'S6', w: 77.5, r: 8 }],
+            week: [{ l: 'W1', w: 62.5, r: 8 }, { l: 'W2', w: 66.5, r: 8 }, { l: 'W3', w: 70, r: 8 }, { l: 'W4', w: 74, r: 8 }, { l: 'W5', w: 77.5, r: 8 }]
+          },
+          squat: {
+            session: [{ l: 'S1', w: 85, r: 8 }, { l: 'S2', w: 87.5, r: 8 }, { l: 'S3', w: 90, r: 8 }, { l: 'S4', w: 92.5, r: 7 }, { l: 'S5', w: 95, r: 8 }, { l: 'S6', w: 97.5, r: 8 }],
+            week: [{ l: 'W1', w: 82.5, r: 8 }, { l: 'W2', w: 86, r: 8 }, { l: 'W3', w: 90, r: 8 }, { l: 'W4', w: 94, r: 8 }, { l: 'W5', w: 97.5, r: 8 }]
+          },
+          curl: {
+            session: [{ l: 'S1', w: 14, r: 10 }, { l: 'S2', w: 14, r: 12 }, { l: 'S3', w: 16, r: 10 }, { l: 'S4', w: 16, r: 11 }, { l: 'S5', w: 18, r: 9 }, { l: 'S6', w: 18, r: 10 }],
+            week: [{ l: 'W1', w: 12, r: 12 }, { l: 'W2', w: 14, r: 11 }, { l: 'W3', w: 16, r: 10 }, { l: 'W4', w: 17, r: 10 }, { l: 'W5', w: 18, r: 10 }]
+          }
+        },
+        bullets: [
+          'Triceps at 0x stimulus—add 4 sets of pushdowns to balance pressing.',
+          'Bench Press up +12.5 kg across 6 sessions; ready for 80 kg.',
+          'Protein is 7g shy of target (168g / 175g).'
+        ]
+      },
+      userB: {
+        streakDays: 45, tier: 'Tier 3', pipsFilled: 3,
+        proteinHit: 182, proteinTarget: 200, calorieHit: 2380, calorieTarget: 2400,
+        muscles: {
+          chest: { name: 'Chest', hits: 2, last: 'Yesterday' },
+          shoulders: { name: 'Shoulders', hits: 2, last: '2d ago' },
+          triceps: { name: 'Triceps', hits: 1, last: 'Yesterday' },
+          biceps: { name: 'Biceps', hits: 2, last: '2d ago' },
+          back: { name: 'Back', hits: 3, last: 'Today' },
+          core: { name: 'Core', hits: 1, last: '3d ago' },
+          quads: { name: 'Quads', hits: 1, last: '4d ago' },
+          hamstrings: { name: 'Hamstrings', hits: 0, last: '8d ago' }
+        },
+        progression: {
+          bench: {
+            session: [{ l: 'S1', w: 82.5, r: 6 }, { l: 'S2', w: 85, r: 6 }, { l: 'S3', w: 87.5, r: 6 }, { l: 'S4', w: 87.5, r: 7 }, { l: 'S5', w: 90, r: 6 }, { l: 'S6', w: 92.5, r: 6 }],
+            week: [{ l: 'W1', w: 80, r: 6 }, { l: 'W2', w: 83.5, r: 6 }, { l: 'W3', w: 87.5, r: 6 }, { l: 'W4', w: 89, r: 7 }, { l: 'W5', w: 92.5, r: 6 }]
+          },
+          squat: {
+            session: [{ l: 'S1', w: 110, r: 6 }, { l: 'S2', w: 112.5, r: 6 }, { l: 'S3', w: 115, r: 6 }, { l: 'S4', w: 117.5, r: 6 }, { l: 'S5', w: 120, r: 5 }, { l: 'S6', w: 120, r: 6 }],
+            week: [{ l: 'W1', w: 105, r: 6 }, { l: 'W2', w: 111, r: 6 }, { l: 'W3', w: 115, r: 6 }, { l: 'W4', w: 118.5, r: 6 }, { l: 'W5', w: 120, r: 6 }]
+          },
+          curl: {
+            session: [{ l: 'S1', w: 18, r: 10 }, { l: 'S2', w: 18, r: 11 }, { l: 'S3', w: 20, r: 9 }, { l: 'S4', w: 20, r: 10 }, { l: 'S5', w: 22, r: 8 }, { l: 'S6', w: 22, r: 9 }],
+            week: [{ l: 'W1', w: 16, r: 10 }, { l: 'W2', w: 18, r: 10 }, { l: 'W3', w: 20, r: 9 }, { l: 'W4', w: 21, r: 9 }, { l: 'W5', w: 22, r: 9 }]
+          }
+        },
+        bullets: [
+          'Hamstrings at 0x for 8 days—schedule RDLs or leg curls.',
+          '45-day streak unlocked Tier 3 flame; back volume leads.',
+          'Calories dialed (2,380 / 2,400 kcal); add 18g lean protein.'
+        ]
+      }
+    };
+
+    function getMuscleColor(hits) {
+      return hits <= 0 ? '#3B82F6' : hits === 1 ? '#EF4444' : '#B91C1C';
+    }
+
+    function buildBodySVG(userKey, view, compact = false) {
+      const m = users[userKey].muscles;
+      const isEndo = userKey === 'userB';
+      const w = compact ? 200 : 330;
+      const h = compact ? 370 : 510;
+      const waistW = isEndo ? 46 : 38;
+      const shoulderW = isEndo ? 64 : 58;
+      const fillFor = (id) => getMuscleColor(m[id].hits);
+      const clsFor = (id) => `muscle-zone ${m[id].hits >= 2 ? 'muscle-peak-pulse' : ''} stroke-dark-surface stroke-[1.2px]`;
+
+      if (view === 'front') {
+        return `
+          <svg width="${w}" height="${h}" viewBox="0 0 220 340" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Front anatomical silhouette">
+            <circle cx="110" cy="28" r="16" fill="#1F232B" stroke="#262B35" stroke-width="1.5"/>
+            <path d="M98 44 L122 44 L126 56 L94 56 Z" fill="#1F232B"/>
+            <path d="M${110 - shoulderW} 62 Q110 52 ${110 + shoulderW} 62 L${110 + waistW} 165 L${110 - waistW} 165 Z" fill="#181B21" stroke="#262B35" stroke-width="1.5"/>
+            <path d="M${110 - waistW} 165 L${110 + waistW} 165 L${110 + (isEndo ? 42 : 34)} 325 L${110 + 10} 325 L110 210 L${110 - 10} 325 L${110 - (isEndo ? 42 : 34)} 325 Z" fill="#181B21" stroke="#262B35" stroke-width="1.5"/>
+            <g data-muscle="shoulders" class="${clsFor('shoulders')}">
+              <path d="M${110 - shoulderW} 62 C${110 - shoulderW - 12} 66 ${110 - shoulderW - 14} 84 ${110 - shoulderW + 2} 92 L${110 - shoulderW + 16} 78 Z" fill="${fillFor('shoulders')}" fill-opacity="0.9"/>
+              <path d="M${110 + shoulderW} 62 C${110 + shoulderW + 12} 66 ${110 + shoulderW + 14} 84 ${110 + shoulderW - 2} 92 L${110 + shoulderW - 16} 78 Z" fill="${fillFor('shoulders')}" fill-opacity="0.9"/>
+            </g>
+            <g data-muscle="chest" class="${clsFor('chest')}">
+              <path d="M${110 - shoulderW + 16} 66 L108 68 L108 102 Q${110 - 24} 106 ${110 - shoulderW + 12} 92 Z" fill="${fillFor('chest')}" fill-opacity="0.9"/>
+              <path d="M${110 + shoulderW - 16} 66 L112 68 L112 102 Q${110 + 24} 106 ${110 + shoulderW - 12} 92 Z" fill="${fillFor('chest')}" fill-opacity="0.9"/>
+            </g>
+            <g data-muscle="biceps" class="${clsFor('biceps')}">
+              <rect x="${110 - shoulderW - 11}" y="94" width="${isEndo ? 15 : 12}" height="38" rx="6" fill="${fillFor('biceps')}" fill-opacity="0.9"/>
+              <rect x="${110 + shoulderW - (isEndo ? 4 : 1)}" y="94" width="${isEndo ? 15 : 12}" height="38" rx="6" fill="${fillFor('biceps')}" fill-opacity="0.9"/>
+            </g>
+            <g data-muscle="core" class="${clsFor('core')}">
+              <rect x="${110 - (isEndo ? 24 : 20)}" y="106" width="${isEndo ? 48 : 40}" height="54" rx="8" fill="${fillFor('core')}" fill-opacity="0.88"/>
+            </g>
+            <g data-muscle="quads" class="${clsFor('quads')}">
+              <path d="M${110 - waistW + 4} 174 L105 182 L102 252 L${110 - waistW + 6} 252 Z" fill="${fillFor('quads')}" fill-opacity="0.9"/>
+              <path d="M${110 + waistW - 4} 174 L115 182 L118 252 L${110 + waistW - 6} 252 Z" fill="${fillFor('quads')}" fill-opacity="0.9"/>
+            </g>
+          </svg>
+        `;
+      }
+      return `
+        <svg width="${w}" height="${h}" viewBox="0 0 220 340" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Back anatomical silhouette">
+          <circle cx="110" cy="28" r="16" fill="#1F232B" stroke="#262B35" stroke-width="1.5"/>
+          <path d="M98 44 L122 44 L126 56 L94 56 Z" fill="#1F232B"/>
+          <path d="M${110 - shoulderW} 62 Q110 52 ${110 + shoulderW} 62 L${110 + waistW} 165 L${110 - waistW} 165 Z" fill="#181B21" stroke="#262B35" stroke-width="1.5"/>
+          <path d="M${110 - waistW} 165 L${110 + waistW} 165 L${110 + (isEndo ? 42 : 34)} 325 L${110 + 10} 325 L110 210 L${110 - 10} 325 L${110 - (isEndo ? 42 : 34)} 325 Z" fill="#181B21" stroke="#262B35" stroke-width="1.5"/>
+          <g data-muscle="shoulders" class="${clsFor('shoulders')}">
+            <path d="M${110 - shoulderW} 62 C${110 - shoulderW - 12} 66 ${110 - shoulderW - 14} 84 ${110 - shoulderW + 2} 92 L${110 - shoulderW + 16} 78 Z" fill="${fillFor('shoulders')}" fill-opacity="0.9"/>
+            <path d="M${110 + shoulderW} 62 C${110 + shoulderW + 12} 66 ${110 + shoulderW + 14} 84 ${110 + shoulderW - 2} 92 L${110 + shoulderW - 16} 78 Z" fill="${fillFor('shoulders')}" fill-opacity="0.9"/>
+          </g>
+          <g data-muscle="back" class="${clsFor('back')}">
+            <path d="M${110 - shoulderW + 16} 64 L110 56 L${110 + shoulderW - 16} 64 L${110 + waistW - 4} 145 L110 154 L${110 - waistW + 4} 145 Z" fill="${fillFor('back')}" fill-opacity="0.9"/>
+          </g>
+          <g data-muscle="triceps" class="${clsFor('triceps')}">
+            <rect x="${110 - shoulderW - 11}" y="94" width="${isEndo ? 15 : 12}" height="38" rx="6" fill="${fillFor('triceps')}" fill-opacity="0.92"/>
+            <rect x="${110 + shoulderW - (isEndo ? 4 : 1)}" y="94" width="${isEndo ? 15 : 12}" height="38" rx="6" fill="${fillFor('triceps')}" fill-opacity="0.92"/>
+          </g>
+          <g data-muscle="hamstrings" class="${clsFor('hamstrings')}">
+            <path d="M${110 - waistW + 6} 184 L104 190 L102 256 L${110 - waistW + 8} 256 Z" fill="${fillFor('hamstrings')}" fill-opacity="0.92"/>
+            <path d="M${110 + waistW - 6} 184 L116 190 L118 256 L${110 + waistW - 8} 256 Z" fill="${fillFor('hamstrings')}" fill-opacity="0.92"/>
+          </g>
+        </svg>
+      `;
+    }
+
+    function renderSilhouette() {
+      const stage = document.getElementById('silhouette-stage');
+      const tooltip = document.getElementById('muscle-tooltip');
+      tooltip.classList.add('hidden');
+
+      if (state.profile === 'compare') {
+        stage.innerHTML = `<div class="grid grid-cols-2 gap-xl items-center justify-items-center">${buildBodySVG('userA', state.anatomyView, true)}${buildBodySVG('userB', state.anatomyView, true)}</div>`;
+      } else {
+        stage.innerHTML = buildBodySVG(state.profile, state.anatomyView, false);
+      }
+
+      const uKey = state.profile === 'userB' ? 'userB' : 'userA';
+      stage.querySelectorAll('[data-muscle]').forEach(el => {
+        el.addEventListener('mouseenter', (e) => {
+          const m = users[uKey].muscles[el.getAttribute('data-muscle')];
+          document.getElementById('mt-name').textContent = m.name;
+          document.getElementById('mt-hits').textContent = m.hits >= 2 ? `${m.hits}x` : `${m.hits}x`;
+          document.getElementById('mt-date').textContent = `Last: ${m.last}`;
+          document.getElementById('mt-dot').className = `w-2.5 h-2.5 rounded-full shrink-0 ${m.hits === 0 ? 'bg-muscle-cold' : m.hits === 1 ? 'bg-muscle-warm' : 'bg-muscle-peak'}`;
+          const rect = stage.parentElement.getBoundingClientRect();
+          tooltip.style.left = `${Math.min(rect.width - 190, Math.max(16, e.clientX - rect.left + 14))}px`;
+          tooltip.style.top = `${Math.max(16, e.clientY - rect.top - 24)}px`;
+          tooltip.classList.remove('hidden');
+        });
+        el.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+      });
+    }
+
+    function renderChart() {
+      const container = document.getElementById('chart-container');
+      const tooltip = document.getElementById('chart-tooltip');
+      tooltip.classList.add('hidden');
+
+      const isCompare = state.profile === 'compare';
+      const dataA = users.userA.progression[state.exercise][state.granularity];
+      const dataB = users.userB.progression[state.exercise][state.granularity];
+      const primary = state.profile === 'userB' ? dataB : dataA;
+      const allW = isCompare ? [...dataA.map(d => d.w), ...dataB.map(d => d.w)] : primary.map(d => d.w);
+      const minW = Math.min(...allW) - 4;
+      const maxW = Math.max(...allW) + 4;
+
+      const W = 500, H = 200, pad = 16;
+      const xAt = (i, len) => pad + (i / (len - 1)) * (W - pad * 2);
+      const yAt = (v) => pad + (H - pad * 2) - ((v - minW) / (maxW - minW)) * (H - pad * 2);
+      const path = (pts) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i, pts.length).toFixed(1)} ${yAt(p.w).toFixed(1)}`).join(' ');
+      const area = (pts) => `${path(pts)} L ${xAt(pts.length - 1, pts.length).toFixed(1)} ${H - pad} L ${pad} ${H - pad} Z`;
+      const col = state.profile === 'userB' ? '#EF4444' : '#3B82F6';
+
+      container.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-full overflow-visible" role="img" aria-label="Minimalist strength curve">
+          <defs>
+            <linearGradient id="minGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${col}" stop-opacity="0.24"/>
+              <stop offset="100%" stop-color="${col}" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <path d="${area(primary)}" fill="url(#minGrad)"/>
+          <path d="${path(primary)}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          ${isCompare ? `<path d="${path(dataB)}" fill="none" stroke="#EF4444" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"/>` : ''}
+          ${primary.map((d, i) => `
+            <circle cx="${xAt(i, primary.length)}" cy="${yAt(d.w)}" r="3.5" fill="#0D0F12" stroke="${col}" stroke-width="2" class="pointer-events-none"/>
+            <rect x="${xAt(i, primary.length) - 24}" y="0" width="48" height="${H}" fill="transparent" class="chart-hit cursor-crosshair" data-idx="${i}"/>
+          `).join('')}
+        </svg>
+      `;
+
+      container.querySelectorAll('.chart-hit').forEach(h => {
+        h.addEventListener('mouseenter', () => {
+          const i = Number(h.getAttribute('data-idx'));
+          const p = primary[i];
+          document.getElementById('tooltip-label').textContent = p.l;
+          document.getElementById('tooltip-value').textContent = `${isCompare ? 'A: ' : ''}${p.w} kg × ${p.r}`;
+          const cmp = document.getElementById('tooltip-compare');
+          if (isCompare && dataB[i]) {
+            cmp.textContent = `B: ${dataB[i].w} kg × ${dataB[i].r}`;
+            cmp.classList.remove('hidden');
+          } else {
+            cmp.classList.add('hidden');
+          }
+          tooltip.style.left = `${Math.min(72, (i / (primary.length - 1)) * 70 + 8)}%`;
+          tooltip.style.top = '52px';
+          tooltip.classList.remove('hidden');
+        });
+      });
+      container.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+    }
+
+    function renderMacrosAndStreak() {
+      const u = state.profile === 'userB' ? users.userB : users.userA;
+      document.getElementById('streak-days-num').textContent = state.profile === 'compare' ? '24/45' : `${u.streakDays}`;
+      document.getElementById('popover-streak-days').textContent = `${u.streakDays} Day Streak`;
+      document.getElementById('popover-tier').textContent = u.tier;
+
+      const c = 289;
+      const pPct = Math.min(100, Math.round((u.proteinHit / u.proteinTarget) * 100));
+      const cPct = Math.min(100, Math.round((u.calorieHit / u.calorieTarget) * 100));
+      document.getElementById('protein-ring').setAttribute('stroke-dashoffset', (c - (pPct / 100) * c).toFixed(1));
+      document.getElementById('calorie-ring').setAttribute('stroke-dashoffset', (c - (cPct / 100) * c).toFixed(1));
+      document.getElementById('protein-hit').textContent = `${u.proteinHit}g`;
+      document.getElementById('calorie-hit').textContent = u.calorieHit.toLocaleString();
+      document.getElementById('protein-hover-detail').textContent = `${u.proteinHit}g / ${u.proteinTarget}g · ${pPct}%`;
+      document.getElementById('protein-hover-rem').textContent = `${Math.max(0, u.proteinTarget - u.proteinHit)}g remaining`;
+      document.getElementById('calorie-hover-detail').textContent = `${u.calorieHit.toLocaleString()} / ${u.calorieTarget.toLocaleString()} kcal`;
+      document.getElementById('calorie-hover-pct').textContent = `${cPct}% of daily budget`;
+
+      document.getElementById('coach-bullets').innerHTML = u.bullets.map(b => `
+        <li class="flex items-start gap-sm bg-dark-surface-container border border-dark-outline-variant rounded p-md">
+          <span class="w-1.5 h-1.5 rounded-full bg-muscle-cold mt-1.5 shrink-0"></span>
+          <span class="font-body text-body-md text-dark-on-surface text-pretty">${b}</span>
+        </li>
+      `).join('');
+    }
+
+    function renderAll() {
+      renderSilhouette();
+      renderChart();
+      renderMacrosAndStreak();
+    }
+
+    document.querySelectorAll('.profile-tab').forEach(btn => btn.addEventListener('click', () => {
+      state.profile = btn.getAttribute('data-profile');
+      document.querySelectorAll('.profile-tab').forEach(b => {
+        const a = b === btn;
+        b.setAttribute('aria-selected', a);
+        b.className = a
+          ? 'profile-tab px-md py-xs rounded-full bg-dark-surface-container-highest text-dark-on-surface border border-dark-outline-variant transition-colors duration-state-change flex items-center gap-xs'
+          : 'profile-tab px-md py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface border border-transparent transition-colors duration-state-change flex items-center gap-xs';
+      });
+      renderAll();
+    }));
+
+    document.querySelectorAll('.anatomy-tab').forEach(btn => btn.addEventListener('click', () => {
+      state.anatomyView = btn.getAttribute('data-view');
+      document.querySelectorAll('.anatomy-tab').forEach(b => {
+        b.className = b === btn
+          ? 'anatomy-tab px-sm py-xs rounded-full bg-dark-surface-container-highest text-dark-on-surface text-label-sm font-label transition-colors duration-state-change'
+          : 'anatomy-tab px-sm py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface text-label-sm font-label transition-colors duration-state-change';
+      });
+      renderSilhouette();
+    }));
+
+    document.querySelectorAll('.exercise-btn').forEach(btn => btn.addEventListener('click', () => {
+      state.exercise = btn.getAttribute('data-exercise');
+      document.querySelectorAll('.exercise-btn').forEach(b => {
+        b.className = b === btn
+          ? 'exercise-btn px-md py-xs rounded-full bg-dark-surface-container-highest border border-dark-outline text-dark-on-surface text-label-sm font-label transition-colors duration-state-change'
+          : 'exercise-btn px-md py-xs rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface text-label-sm font-label transition-colors duration-state-change';
+      });
+      renderChart();
+    }));
+
+    document.querySelectorAll('.granularity-tab').forEach(btn => btn.addEventListener('click', () => {
+      state.granularity = btn.getAttribute('data-granularity');
+      document.querySelectorAll('.granularity-tab').forEach(b => {
+        b.className = b === btn
+          ? 'granularity-tab px-sm py-xs rounded-full bg-dark-surface-container-highest text-dark-on-surface text-label-sm font-label transition-colors duration-state-change'
+          : 'granularity-tab px-sm py-xs rounded-full text-dark-on-surface-variant hover:text-dark-on-surface text-label-sm font-label transition-colors duration-state-change';
+      });
+      renderChart();
+    }));
+
+    const aiDrawer = document.getElementById('ai-drawer');
+    document.getElementById('ai-pill-trigger').addEventListener('click', () => aiDrawer.classList.remove('hidden'));
+    document.getElementById('ai-drawer-close').addEventListener('click', () => aiDrawer.classList.add('hidden'));
+
+    renderAll();
+  </script>
+
+
+</body></html>

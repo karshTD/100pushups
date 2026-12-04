@@ -1,0 +1,1057 @@
+import { useEffect, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { AiCoachDrawer } from './components/AiCoachDrawer';
+import { BodySilhouette } from './components/BodySilhouette';
+import { LogMealModal } from './components/LogMealModal';
+import { LogWorkoutModal } from './components/LogWorkoutModal';
+import { MacroRings } from './components/MacroRings';
+import { ProfileMetricsPage } from './components/ProfileMetricsPage';
+import { ProgressionChart } from './components/ProgressionChart';
+import { TopBar } from './components/TopBar';
+import {
+  computeCurrentStreak,
+  INITIAL_USERS,
+  MUSCLE_DEFAULT_EXERCISE,
+  normalizeExerciseKey,
+  toDateKey,
+} from './data/telemetry';
+import {
+  ApiError,
+  compareUsers,
+  createUser,
+  deleteMeal,
+  getDashboard,
+  getUsers,
+  getWorkouts,
+  logMeal,
+  logWorkout,
+  type BackendUser,
+  type DashboardAnalyticsResponse,
+  type LoggedMealResponse,
+  type WorkoutSessionRecord,
+} from './lib/api';
+import type {
+  AnatomyView,
+  AppTab,
+  ExerciseCatalogItem,
+  ExerciseKey,
+  ExerciseProgression,
+  Granularity,
+  MealEntry,
+  MuscleId,
+  MuscleStatus,
+  ProfileMode,
+  ProgressionPoint,
+  ThemePreference,
+  UserId,
+  UserMetrics,
+  UserTelemetry,
+} from './types';
+
+const STORAGE_KEY = '100pushups_telemetry_v1';
+const CUSTOM_EXERCISES_KEY = '100pushups_custom_exercises_v1';
+const THEME_STORAGE_KEY = '100pushups_theme_v1';
+
+function parseTabFromHash(): AppTab {
+  const hash = window.location.hash;
+  if (hash === '#/body') return 'body';
+  if (hash === '#/nutrition') return 'nutrition';
+  if (hash === '#/profile' || hash === '#/metrics') return 'profile';
+  return 'today';
+}
+
+function loadThemePreference(): ThemePreference {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark' || stored === 'system') {
+      return stored;
+    }
+    return 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function createEmptyTelemetry(template: UserTelemetry): UserTelemetry {
+  return {
+    ...structuredClone(template),
+    streakDays: 0,
+    gymDays: [],
+    volumeTons: 0,
+    proteinHit: 0,
+    calorieHit: 0,
+    carbsHit: 0,
+    fatHit: 0,
+    muscles: {
+      chest: { name: 'Chest', hits: 0, last: 'Not yet' },
+      shoulders: { name: 'Shoulders', hits: 0, last: 'Not yet' },
+      triceps: { name: 'Triceps', hits: 0, last: 'Not yet' },
+      biceps: { name: 'Biceps', hits: 0, last: 'Not yet' },
+      back: { name: 'Back', hits: 0, last: 'Not yet' },
+      core: { name: 'Core', hits: 0, last: 'Not yet' },
+      quads: { name: 'Quads', hits: 0, last: 'Not yet' },
+      hamstrings: { name: 'Hamstrings', hits: 0, last: 'Not yet' },
+    },
+    exerciseLabels: {},
+    progression: {},
+    meals: [],
+    workouts: [],
+  };
+}
+
+function loadInitialUsersState(): Record<UserId, UserTelemetry> {
+  return {
+    userA: createEmptyTelemetry(INITIAL_USERS.userA),
+    userB: createEmptyTelemetry(INITIAL_USERS.userB),
+  };
+}
+
+function loadCustomExercises(): ExerciseCatalogItem[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_EXERCISES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+const EXERCISE_DISPLAY_LABELS: Record<string, string> = {
+  all: 'All Lifts',
+  bench_press: 'Bench Press',
+  smith_squat: 'Smith Squat',
+  db_chest_press: 'DB Chest',
+  db_shoulder_press: 'DB Press',
+  db_curl: 'DB Curl',
+  hammer_curl: 'Hammer Curl',
+  lat_pulldown: 'Lat Pulldown',
+  barbell_row: 'Barbell Row',
+  tricep_pushdown: 'Tricep Push',
+  leg_press: 'Leg Press',
+  romanian_deadlift: 'RDL',
+  leg_curl: 'Leg Curl',
+  cable_crunch: 'Cable Crunch',
+  hanging_leg_raise: 'Leg Raise',
+  ab_wheel: 'Ab Wheel',
+  pushups: 'Pushups',
+};
+
+const FEATURED_EXERCISE_ORDER = [
+  'all',
+  'bench_press',
+  'smith_squat',
+  'hammer_curl',
+  'db_chest_press',
+  'db_shoulder_press',
+  'db_curl',
+];
+
+function formatExerciseLabel(exerciseId: string): string {
+  if (EXERCISE_DISPLAY_LABELS[exerciseId]) {
+    return EXERCISE_DISPLAY_LABELS[exerciseId];
+  }
+  return exerciseId
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function getIsoWeekLabel(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dayNum = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((dt.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `W${String(weekNo).padStart(2, '0')}`;
+}
+
+function formatRelativeDay(sessionDate: string, targetDate: string): string {
+  const [sy, sm, sd] = sessionDate.split('-').map(Number);
+  const [ty, tm, td] = targetDate.split('-').map(Number);
+  const diffDays = Math.round(
+    (Date.UTC(ty, tm - 1, td) - Date.UTC(sy, sm - 1, sd)) / 86400000
+  );
+  if (diffDays <= 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return `${diffDays}d ago`;
+}
+
+function mapMuscleHeatmap(
+  analytics: DashboardAnalyticsResponse,
+  sessions: WorkoutSessionRecord[]
+): Record<MuscleId, MuscleStatus> {
+  const heatmap = analytics.muscle_heatmap ?? {};
+  const lastDateByMuscle: Partial<Record<MuscleId, string>> = {};
+
+  for (const session of sessions) {
+    for (const rawGroup of session.muscle_groups) {
+      const group = rawGroup.toLowerCase();
+      const targets: MuscleId[] =
+        group === 'legs'
+          ? ['quads', 'hamstrings']
+          : (group as MuscleId) in
+              {
+                chest: true,
+                shoulders: true,
+                triceps: true,
+                biceps: true,
+                back: true,
+                core: true,
+                quads: true,
+                hamstrings: true,
+              }
+            ? [group as MuscleId]
+            : [];
+      for (const muscleId of targets) {
+        const prev = lastDateByMuscle[muscleId];
+        if (!prev || session.session_date > prev) {
+          lastDateByMuscle[muscleId] = session.session_date;
+        }
+      }
+    }
+  }
+
+  const legsHits = heatmap.legs?.hits ?? 0;
+  const resolveStatus = (id: MuscleId, label: string, hits: number): MuscleStatus => {
+    const lastDate = lastDateByMuscle[id];
+    return {
+      name: label,
+      hits,
+      last: lastDate ? formatRelativeDay(lastDate, analytics.target_date) : 'Not yet',
+    };
+  };
+
+  return {
+    chest: resolveStatus('chest', 'Chest', heatmap.chest?.hits ?? 0),
+    shoulders: resolveStatus('shoulders', 'Shoulders', heatmap.shoulders?.hits ?? 0),
+    triceps: resolveStatus('triceps', 'Triceps', heatmap.triceps?.hits ?? 0),
+    biceps: resolveStatus('biceps', 'Biceps', heatmap.biceps?.hits ?? 0),
+    back: resolveStatus('back', 'Back', heatmap.back?.hits ?? 0),
+    core: resolveStatus('core', 'Core', heatmap.core?.hits ?? 0),
+    quads: resolveStatus('quads', 'Quads', (heatmap.quads?.hits ?? 0) + legsHits),
+    hamstrings: resolveStatus(
+      'hamstrings',
+      'Hamstrings',
+      (heatmap.hamstrings?.hits ?? 0) + legsHits
+    ),
+  };
+}
+
+function buildProgressionFromBackend(
+  analytics: DashboardAnalyticsResponse,
+  sessions: WorkoutSessionRecord[]
+): {
+  progression: Record<ExerciseKey, ExerciseProgression>;
+  exerciseLabels: Record<ExerciseKey, string>;
+} {
+  const bySessionSummary = analytics.progression?.by_session ?? [];
+  const byWeekSummary = analytics.progression?.by_week ?? [];
+  if (bySessionSummary.length === 0 && sessions.length === 0) {
+    return {progression: {}, exerciseLabels: {}};
+  }
+
+  const perExerciseSession: Record<string, ProgressionPoint[]> = {};
+  const perExerciseWeekBuckets: Record<string, Map<string, ProgressionPoint[]>> = {};
+
+  for (const session of sessions) {
+    const sessionBest: Record<string, {w: number; r: number}> = {};
+    for (const set of session.sets) {
+      const exId = set.exercise_id;
+      const existing = sessionBest[exId];
+      if (!existing || set.weight_kg > existing.w) {
+        sessionBest[exId] = {w: set.weight_kg, r: set.reps};
+      }
+    }
+    const weekLabel = getIsoWeekLabel(session.session_date);
+    for (const [exId, best] of Object.entries(sessionBest)) {
+      if (!perExerciseSession[exId]) {
+        perExerciseSession[exId] = [];
+        perExerciseWeekBuckets[exId] = new Map();
+      }
+      const pt: ProgressionPoint = {
+        l: `S${session.session_number}`,
+        w: best.w,
+        r: best.r,
+      };
+      perExerciseSession[exId].push(pt);
+      const weekBucket = perExerciseWeekBuckets[exId].get(weekLabel) ?? [];
+      weekBucket.push(pt);
+      perExerciseWeekBuckets[exId].set(weekLabel, weekBucket);
+    }
+  }
+
+  const progression: Record<ExerciseKey, ExerciseProgression> = {};
+  const exerciseLabels: Record<ExerciseKey, string> = {};
+
+  if (bySessionSummary.length > 0) {
+    progression.all = {
+      session: bySessionSummary.map((s) => ({
+        l: `S${s.session_number}`,
+        w: s.max_weight_kg,
+        r: s.set_count,
+      })),
+      week: byWeekSummary.map((w) => ({
+        l: w.week.replace(/^\d{4}-/, ''),
+        w: w.max_weight_kg,
+        r: w.session_count,
+      })),
+    };
+    exerciseLabels.all = formatExerciseLabel('all');
+  }
+
+  const orderedIds = [
+    ...FEATURED_EXERCISE_ORDER.filter((id) => id !== 'all' && perExerciseSession[id]),
+    ...Object.keys(perExerciseSession)
+      .filter((id) => !FEATURED_EXERCISE_ORDER.includes(id))
+      .sort(),
+  ];
+
+  for (const exId of orderedIds) {
+    const weekPoints: ProgressionPoint[] = [];
+    for (const [weekLabel, pts] of perExerciseWeekBuckets[exId].entries()) {
+      const peak = pts.reduce((best, cur) => (cur.w >= best.w ? cur : best), pts[0]);
+      weekPoints.push({l: weekLabel, w: peak.w, r: peak.r});
+    }
+    progression[exId] = {
+      session: perExerciseSession[exId],
+      week: weekPoints,
+    };
+    exerciseLabels[exId] = formatExerciseLabel(exId);
+  }
+
+  return {progression, exerciseLabels};
+}
+
+function applyDashboardTelemetry(
+  current: UserTelemetry,
+  analytics: DashboardAnalyticsResponse,
+  sessions: WorkoutSessionRecord[]
+): UserTelemetry {
+  const normalizedBodyType =
+    analytics.body_model_type === 'endomorph' ? 'endomorph' : 'mesomorph';
+  const windowStart = shiftIsoDate(
+    analytics.target_date,
+    -(Math.max(1, analytics.days_window) - 1)
+  );
+  const weeklyVolumeKg = (analytics.progression?.by_session ?? [])
+    .filter((s) => s.session_date >= windowStart && s.session_date <= analytics.target_date)
+    .reduce((sum, s) => sum + s.total_volume_kg, 0);
+
+  const gymDays = Array.from(
+    new Set([
+      ...sessions.map((s) => s.session_date),
+      ...(analytics.progression?.by_session ?? []).map((s) => s.session_date),
+    ])
+  ).sort();
+
+  const {progression, exerciseLabels} = buildProgressionFromBackend(analytics, sessions);
+
+  return {
+    ...current,
+    label: analytics.display_name || current.label,
+    streakDays: analytics.streak.streak_days,
+    gymDays,
+    volumeTons: Number((weeklyVolumeKg / 1000).toFixed(1)),
+    proteinHit: Math.round(analytics.nutrition.consumed_protein_g),
+    proteinTarget: analytics.nutrition.target_protein_g,
+    calorieHit: Math.round(analytics.nutrition.consumed_calories),
+    calorieTarget: analytics.nutrition.target_calories,
+    carbsHit: 0,
+    fatHit: 0,
+    metrics: {
+      ...current.metrics,
+      bodyType: normalizedBodyType,
+    },
+    muscles: mapMuscleHeatmap(analytics, sessions),
+    exerciseLabels,
+    progression,
+  };
+}
+
+function applyBackendProfile(
+  current: UserTelemetry,
+  remote: BackendUser
+): UserTelemetry {
+  const normalizedBodyType =
+    remote.body_model_type === 'endomorph' ? 'endomorph' : 'mesomorph';
+  return {
+    ...current,
+    label: remote.display_name || current.label,
+    calorieTarget: remote.daily_calorie_target,
+    proteinTarget: remote.daily_protein_target_g,
+    metrics: {
+      ...current.metrics,
+      bodyType: normalizedBodyType,
+    },
+  };
+}
+
+export default function App() {
+  const [users, setUsers] = useState<Record<UserId, UserTelemetry>>(() =>
+    loadInitialUsersState()
+  );
+  const [backendUserIds, setBackendUserIds] = useState<Record<UserId, string>>({
+    userA: 'user_a',
+    userB: 'user_b',
+  });
+  const [usersReady, setUsersReady] = useState(false);
+  const [customExercises, setCustomExercises] = useState<ExerciseCatalogItem[]>(() =>
+    loadCustomExercises()
+  );
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
+    loadThemePreference()
+  );
+  const [activeTab, setActiveTab] = useState<AppTab>(() => parseTabFromHash());
+  const [profile, setProfile] = useState<ProfileMode>('userA');
+  const [anatomyView, setAnatomyView] = useState<AnatomyView>('front');
+  const [exercise, setExercise] = useState<ExerciseKey>('bench');
+  const [granularity, setGranularity] = useState<Granularity>('session');
+
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [mealModalOpen, setMealModalOpen] = useState(false);
+  const [workoutModalOpen, setWorkoutModalOpen] = useState(false);
+  const [workoutModalContext, setWorkoutModalContext] = useState<{
+    userId: UserId;
+    muscle: MuscleId | null;
+    exercise: ExerciseKey;
+  }>({
+    userId: 'userA',
+    muscle: null,
+    exercise: 'bench',
+  });
+
+  // Load backend profiles from SQLite on mount, bootstrapping default profiles if empty
+  useEffect(() => {
+    let cancelled = false;
+
+    const bootstrapAndLoadUsers = async () => {
+      try {
+        let list = await getUsers();
+        const defaultPayloads = [
+          {
+            user_id: 'user_a',
+            display_name: INITIAL_USERS.userA.label,
+            body_model_type: INITIAL_USERS.userA.metrics.bodyType,
+            daily_calorie_target: INITIAL_USERS.userA.calorieTarget,
+            daily_protein_target_g: INITIAL_USERS.userA.proteinTarget,
+          },
+          {
+            user_id: 'user_b',
+            display_name: INITIAL_USERS.userB.label,
+            body_model_type: INITIAL_USERS.userB.metrics.bodyType,
+            daily_calorie_target: INITIAL_USERS.userB.calorieTarget,
+            daily_protein_target_g: INITIAL_USERS.userB.proteinTarget,
+          },
+        ];
+
+        if (list.length === 0) {
+          for (const payload of defaultPayloads) {
+            try {
+              await createUser(payload);
+            } catch (err) {
+              if (!(err instanceof ApiError && err.status === 409)) {
+                throw err;
+              }
+            }
+          }
+          list = await getUsers();
+        } else if (list.length === 1) {
+          const existingId = list[0].user_id;
+          const missingPayload =
+            existingId === 'user_b' ? defaultPayloads[0] : defaultPayloads[1];
+          try {
+            await createUser(missingPayload);
+          } catch (err) {
+            if (!(err instanceof ApiError && err.status === 409)) {
+              throw err;
+            }
+          }
+          list = await getUsers();
+        }
+
+        if (cancelled || list.length === 0) return;
+
+        const slotA = list.find((u) => u.user_id === 'user_a') ?? list[0];
+        const slotB =
+          list.find((u) => u.user_id === 'user_b' && u.user_id !== slotA.user_id) ??
+          list.find((u) => u.user_id !== slotA.user_id) ??
+          slotA;
+
+        setBackendUserIds({
+          userA: slotA.user_id,
+          userB: slotB.user_id,
+        });
+
+        setUsers((prev) => ({
+          userA: applyBackendProfile(prev.userA, slotA),
+          userB: applyBackendProfile(prev.userB, slotB),
+        }));
+        setUsersReady(true);
+      } catch (err) {
+        console.warn('Unable to load backend user profiles:', err);
+      }
+    };
+
+    void bootstrapAndLoadUsers();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshSlotTelemetry = async (
+    targetSlot: UserId,
+    signal?: AbortSignal
+  ): Promise<void> => {
+    const activeBackendId = backendUserIds[targetSlot];
+    const [dashboard, sessions] = await Promise.all([
+      getDashboard(activeBackendId, {daysWindow: 7, signal}),
+      getWorkouts(activeBackendId, {signal}),
+    ]);
+    if (signal?.aborted) return;
+    setUsers((prev) => ({
+      ...prev,
+      [targetSlot]: applyDashboardTelemetry(prev[targetSlot], dashboard, sessions),
+    }));
+  };
+
+  // Fetch live dashboard & comparison analytics whenever profile mode or user IDs change
+  useEffect(() => {
+    if (!usersReady) return;
+
+    const controller = new AbortController();
+
+    const syncLiveTelemetry = async () => {
+      try {
+        if (profile === 'compare') {
+          const [cmp, sessionsA, sessionsB] = await Promise.all([
+            compareUsers(
+              backendUserIds.userA,
+              backendUserIds.userB,
+              undefined,
+              controller.signal
+            ),
+            getWorkouts(backendUserIds.userA, {signal: controller.signal}),
+            getWorkouts(backendUserIds.userB, {signal: controller.signal}),
+          ]);
+          if (controller.signal.aborted) return;
+          setUsers((prev) => ({
+            userA: applyDashboardTelemetry(prev.userA, cmp.user_a, sessionsA),
+            userB: applyDashboardTelemetry(prev.userB, cmp.user_b, sessionsB),
+          }));
+        } else {
+          await refreshSlotTelemetry(profile, controller.signal);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        console.warn('Unable to fetch live dashboard telemetry:', err);
+      }
+    };
+
+    void syncLiveTelemetry();
+    return () => {
+      controller.abort();
+    };
+  }, [usersReady, profile, backendUserIds]);
+
+  // Apply light/dark theme respecting prefers-color-scheme when set to 'system'
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const isDark =
+        themePreference === 'dark' || (themePreference === 'system' && media.matches);
+      document.documentElement.classList.toggle('dark', isDark);
+    };
+    apply();
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+    } catch {
+      // Ignore storage quota errors
+    }
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [themePreference]);
+
+  const selectTab = (tab: AppTab) => {
+    setActiveTab(tab);
+    const nextHash = tab === 'today' ? '#/' : `#/${tab}`;
+    if (window.location.hash !== nextHash) {
+      window.history.pushState(null, '', nextHash);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setActiveTab(parseTabFromHash());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(users));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [users]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_EXERCISES_KEY, JSON.stringify(customExercises));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [customExercises]);
+
+  const handleAddCustomExercise = (
+    name: string,
+    muscle: MuscleId,
+    isBodyweight: boolean
+  ): ExerciseCatalogItem => {
+    const trimmed = name.trim();
+    const key = normalizeExerciseKey(trimmed, customExercises);
+    const existing = customExercises.find((c) => c.key === key);
+    if (existing) return existing;
+
+    const item: ExerciseCatalogItem = {
+      key,
+      label: trimmed,
+      shortLabel: trimmed.length > 16 ? `${trimmed.slice(0, 15)}…` : trimmed,
+      muscle,
+      isBodyweight,
+      isCustom: true,
+    };
+    setCustomExercises((prev) => [item, ...prev]);
+    return item;
+  };
+
+  const handleDeleteCustomExercise = (key: string) => {
+    setCustomExercises((prev) => prev.filter((c) => c.key !== key));
+  };
+
+  const handleRenameUser = (userId: UserId, nextLabel: string) => {
+    const trimmed = nextLabel.trim().slice(0, 16);
+    if (!trimmed) return;
+    setUsers((prev) => ({
+      ...prev,
+      [userId]: {
+        ...prev[userId],
+        label: trimmed,
+      },
+    }));
+  };
+
+  const handleSaveProfile = (
+    userId: UserId,
+    updates: {
+      metrics: UserMetrics;
+      proteinTarget: number;
+      calorieTarget: number;
+      carbsTarget: number;
+      fatTarget: number;
+    }
+  ) => {
+    setUsers((prev) => ({
+      ...prev,
+      [userId]: {
+        ...prev[userId],
+        metrics: updates.metrics,
+        proteinTarget: updates.proteinTarget,
+        calorieTarget: updates.calorieTarget,
+        carbsTarget: updates.carbsTarget,
+        fatTarget: updates.fatTarget,
+      },
+    }));
+  };
+
+  const handleLogMeal = async (
+    userId: UserId,
+    payload: { food_id: string; quantity: number; logged_date: string }
+  ): Promise<LoggedMealResponse> => {
+    if (!usersReady) {
+      throw new Error('User profiles are still loading. Please try again.');
+    }
+    const targetBackendId = backendUserIds[userId];
+    const logged = await logMeal({
+      user_id: targetBackendId,
+      food_id: payload.food_id,
+      quantity: payload.quantity,
+      logged_date: payload.logged_date,
+    });
+
+    const entry: MealEntry = {
+      id: logged.log_id,
+      name: logged.name,
+      protein: Math.round(logged.protein_g),
+      calories: Math.round(logged.calories),
+      carbs: Math.round(logged.carbs_g),
+      fat: Math.round(logged.fat_g),
+      loggedAt: logged.logged_at,
+    };
+
+    setUsers((prev) => ({
+      ...prev,
+      [userId]: {
+        ...prev[userId],
+        meals: [entry, ...prev[userId].meals],
+      },
+    }));
+
+    await refreshSlotTelemetry(userId);
+    return logged;
+  };
+
+  const handleDeleteMeal = async (userId: UserId, mealId: string): Promise<void> => {
+    const targetBackendId = backendUserIds[userId];
+    await deleteMeal(targetBackendId, mealId);
+    setUsers((prev) => ({
+      ...prev,
+      [userId]: {
+        ...prev[userId],
+        meals: prev[userId].meals.filter((m) => m.id !== mealId),
+      },
+    }));
+    await refreshSlotTelemetry(userId);
+  };
+
+  const handleToggleGymDay = (userId: UserId, dateKey: string) => {
+    setUsers((prev) => {
+      const target = prev[userId];
+      const exists = target.gymDays.includes(dateKey);
+      const nextGymDays = exists
+        ? target.gymDays.filter((d) => d !== dateKey)
+        : [...target.gymDays, dateKey];
+      return {
+        ...prev,
+        [userId]: {
+          ...target,
+          gymDays: nextGymDays,
+          streakDays: computeCurrentStreak(nextGymDays),
+        },
+      };
+    });
+  };
+
+  const handleLogWorkout = async (
+    userId: UserId,
+    payload: {
+      exercise: ExerciseKey;
+      exerciseName: string;
+      muscle: MuscleId;
+      weight: number;
+      reps: number;
+      sets: number;
+    }
+  ): Promise<void> => {
+    if (!usersReady) {
+      throw new Error('User profiles are still loading. Please try again.');
+    }
+    const targetBackendId = backendUserIds[userId];
+    const todayKey = toDateKey(new Date());
+    const sets = Array.from({ length: payload.sets }, () => ({
+      exercise_id: payload.exercise,
+      muscle_group: payload.muscle.toLowerCase(),
+      weight_kg: payload.weight,
+      reps: payload.reps,
+    }));
+
+    await logWorkout({
+      user_id: targetBackendId,
+      sets,
+      session_date: todayKey,
+    });
+
+    await refreshSlotTelemetry(userId);
+    setExercise(payload.exercise);
+  };
+
+  const handleSelectMuscle = (userId: UserId, muscle: MuscleId) => {
+    setWorkoutModalContext({
+      userId,
+      muscle,
+      exercise: MUSCLE_DEFAULT_EXERCISE[muscle],
+    });
+    setWorkoutModalOpen(true);
+  };
+
+  const handleOpenWorkoutModal = () => {
+    setWorkoutModalContext({
+      userId: profile === 'userB' ? 'userB' : 'userA',
+      muscle: null,
+      exercise,
+    });
+    setWorkoutModalOpen(true);
+  };
+
+  const handleResetDefaults = () => {
+    const fresh = structuredClone(INITIAL_USERS);
+    setUsers(fresh);
+    setCustomExercises([]);
+    setExercise('bench');
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(CUSTOM_EXERCISES_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const hasCustomLogs =
+    users.userA.meals.length > 0 ||
+    users.userA.workouts.length > 0 ||
+    users.userB.meals.length > 0 ||
+    users.userB.workouts.length > 0 ||
+    customExercises.length > 0 ||
+    users.userA.gymDays.length !== INITIAL_USERS.userA.gymDays.length ||
+    users.userB.gymDays.length !== INITIAL_USERS.userB.gymDays.length;
+
+  const activeEditableUserId: UserId = profile === 'userB' ? 'userB' : 'userA';
+  const activeNutritionUser = users[activeEditableUserId];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <TopBar
+        activeTab={activeTab}
+        onSelectTab={selectTab}
+        profile={profile}
+        onProfileChange={setProfile}
+        userALabel={users.userA.label}
+        userBLabel={users.userB.label}
+        notesOpen={aiDrawerOpen}
+        onToggleNotes={() => setAiDrawerOpen((prev) => !prev)}
+      />
+
+      <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 pt-5 sm:pt-6 pb-28 md:pb-8 flex flex-col gap-6">
+        {activeTab === 'today' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {/* Left Column: Strength Progression Chart */}
+            <div className="lg:col-span-4 order-2 lg:order-1 h-full flex flex-col justify-between">
+              <ProgressionChart
+                profile={profile}
+                exercise={exercise}
+                granularity={granularity}
+                onExerciseChange={setExercise}
+                onGranularityChange={setGranularity}
+                userA={users.userA}
+                userB={users.userB}
+                customExercises={customExercises}
+              />
+            </div>
+
+            {/* Center Hero Column: Body Silhouette + Streak + Controls */}
+            <div className="lg:col-span-4 order-1 lg:order-2 h-full flex flex-col justify-between items-center">
+              <BodySilhouette
+                profile={profile}
+                anatomyView={anatomyView}
+                onAnatomyViewChange={setAnatomyView}
+                userA={users.userA}
+                userB={users.userB}
+                onSelectMuscle={handleSelectMuscle}
+                onOpenWorkoutModal={handleOpenWorkoutModal}
+                onToggleGymDay={handleToggleGymDay}
+                heroLayout="compact"
+              />
+            </div>
+
+            {/* Right Column: Nutrition / Macro Rings */}
+            <div className="lg:col-span-4 order-3 h-full flex flex-col justify-between">
+              <MacroRings
+                profile={profile}
+                userA={users.userA}
+                userB={users.userB}
+                onOpenMealModal={() => setMealModalOpen(true)}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'body' && (
+          <div className="flex flex-col gap-8">
+            <BodySilhouette
+              profile={profile}
+              anatomyView={anatomyView}
+              onAnatomyViewChange={setAnatomyView}
+              userA={users.userA}
+              userB={users.userB}
+              onSelectMuscle={handleSelectMuscle}
+              onOpenWorkoutModal={handleOpenWorkoutModal}
+              onToggleGymDay={handleToggleGymDay}
+              heroLayout="focused"
+            />
+
+            <ProgressionChart
+              profile={profile}
+              exercise={exercise}
+              granularity={granularity}
+              onExerciseChange={setExercise}
+              onGranularityChange={setGranularity}
+              userA={users.userA}
+              userB={users.userB}
+              customExercises={customExercises}
+            />
+          </div>
+        )}
+
+        {activeTab === 'nutrition' && (
+          <div className="w-full flex flex-col gap-6">
+            <div>
+              <h1 className="text-[34px] leading-[40px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
+                Nutrition
+              </h1>
+              <p className="text-[15px] leading-[22px] font-normal text-[var(--text-secondary)] mt-1">
+                Daily macro rings and logged meals for{' '}
+                {profile === 'compare'
+                  ? `${users.userA.label} & ${users.userB.label}`
+                  : activeNutritionUser.label}.
+              </p>
+            </div>
+
+            <MacroRings
+              profile={profile}
+              userA={users.userA}
+              userB={users.userB}
+              onOpenMealModal={() => setMealModalOpen(true)}
+            />
+
+            <section className="flex flex-col gap-2">
+              <div className="px-1 flex items-center justify-between">
+                <h2 className="text-[13px] font-medium text-[var(--text-secondary)] uppercase tracking-[0.04em]">
+                  Logged Meals ({activeNutritionUser.label})
+                </h2>
+                <span className="font-mono text-[13px] text-[var(--text-secondary)] tabular-nums">
+                  {activeNutritionUser.meals.length} today
+                </span>
+              </div>
+
+              {activeNutritionUser.meals.length > 0 ? (
+                <div className="rounded-[20px] bg-[var(--surface-1)] divide-y divide-[var(--separator)]">
+                  {activeNutritionUser.meals.map((meal) => (
+                    <div
+                      key={meal.id}
+                      className="px-4 py-3 min-h-[56px] flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[15px] font-medium text-[var(--text-primary)] truncate">
+                          {meal.name}
+                        </div>
+                        <div className="font-mono text-[13px] text-[var(--text-secondary)] tabular-nums mt-0.5">
+                          {meal.protein}g P · {meal.calories} kcal · {meal.carbs}g C · {meal.fat}g F
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMeal(activeEditableUserId, meal.id)}
+                        aria-label={`Remove ${meal.name}`}
+                        className="pressable min-w-[44px] min-h-[44px] rounded-[12px] text-[var(--text-secondary)] hover:text-[var(--accent-red)] inline-flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" strokeWidth={2} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-[20px] bg-[var(--surface-1)] p-6 flex flex-col items-start gap-3">
+                  <p className="text-[15px] font-normal text-[var(--text-secondary)]">
+                    No meals added yet today. Describe what you ate and macros are looked up automatically.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMealModalOpen(true)}
+                    className="pressable min-h-[48px] px-5 rounded-[12px] bg-[#166534]/[0.13] hover:bg-[#166534]/[0.20] dark:bg-[#166534]/35 dark:hover:bg-[#166534]/45 backdrop-blur-md border border-[#166534]/20 dark:border-[#4ADE80]/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-[#14532D] dark:text-[#86EFAC] text-[15px] font-semibold inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="shrink-0"
+                    >
+                      <path
+                        d="M15.6 4.2C18.9 4.2 20.6 6.8 19.9 10.1C19.3 12.8 16.6 15.2 13.5 15.6C11.8 15.8 10.4 15.0 9.6 13.9C8.7 12.6 8.8 10.7 9.8 9.1C11.2 6.7 13.2 4.2 15.6 4.2Z"
+                        fill="currentColor"
+                        fillOpacity="0.18"
+                      />
+                      <path d="M10.2 14.3L6.3 18.2" />
+                      <circle cx="4.9" cy="17.3" r="1.6" />
+                      <circle cx="6.7" cy="19.1" r="1.6" />
+                      <path d="M14.7 7.1C15.9 7.0 17.0 7.8 17.2 9.0" strokeOpacity="0.7" />
+                    </svg>
+                    <span>Log First Meal</span>
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {activeTab === 'profile' && (
+          <ProfileMetricsPage
+            activeUserId={activeEditableUserId}
+            onSelectUser={(uid) => setProfile(uid)}
+            userA={users.userA}
+            userB={users.userB}
+            customExercises={customExercises}
+            themePreference={themePreference}
+            onThemeChange={setThemePreference}
+            onSaveProfile={handleSaveProfile}
+            onRenameUser={handleRenameUser}
+            onAddCustomExercise={(name, muscle, isBw) => {
+              handleAddCustomExercise(name, muscle, isBw);
+            }}
+            onDeleteCustomExercise={handleDeleteCustomExercise}
+          />
+        )}
+      </main>
+
+      <LogMealModal
+        open={mealModalOpen}
+        onClose={() => setMealModalOpen(false)}
+        profile={profile}
+        userA={users.userA}
+        userB={users.userB}
+        onLogMeal={handleLogMeal}
+        onDeleteMeal={handleDeleteMeal}
+      />
+
+      <LogWorkoutModal
+        open={workoutModalOpen}
+        onClose={() => setWorkoutModalOpen(false)}
+        profile={profile}
+        initialUser={workoutModalContext.userId}
+        initialExercise={workoutModalContext.exercise}
+        initialMuscle={workoutModalContext.muscle}
+        users={[users.userA, users.userB]}
+        customExercises={customExercises}
+        onAddCustomExercise={handleAddCustomExercise}
+        onLogWorkout={handleLogWorkout}
+      />
+      <AiCoachDrawer
+        open={aiDrawerOpen}
+        onClose={() => setAiDrawerOpen(false)}
+        profile={profile}
+        userA={users.userA}
+        userB={users.userB}
+        backendUserIds={backendUserIds}
+        hasCustomLogs={hasCustomLogs}
+        onResetDefaults={handleResetDefaults}
+      />
+    </div>
+  );
+}

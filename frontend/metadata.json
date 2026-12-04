@@ -1,0 +1,6 @@
+{
+  "name": "100pushups",
+  "description": "Minimalist hover-to-reveal strength, anatomy, and macro telemetry dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
