@@ -863,12 +863,18 @@ def seed_database(db_path: Path = DB_PATH) -> Path:
     indb_path = RAW_DATA_DIR / "INDB.xlsx"
     packaged_path = RAW_DATA_DIR / "packaged_foods_india.csv"
 
-    all_stats = [
-        load_custom_staples(custom_path),
-        load_ifct2017(ifct_path),
-        load_indb(indb_path),
-        load_packaged_foods(packaged_path),
+    all_stats: list[IngestionStats] = [load_custom_staples(custom_path)]
+
+    optional_sources: list[tuple[str, Path, Any]] = [
+        (SOURCE_IFCT, ifct_path, load_ifct2017),
+        (SOURCE_INDB, indb_path, load_indb),
+        (SOURCE_PACKAGED, packaged_path, load_packaged_foods),
     ]
+    for source_name, source_path, loader in optional_sources:
+        if source_path.exists():
+            all_stats.append(loader(source_path))
+        else:
+            print(f"[{source_name}] Skipping missing optional dataset: {source_path}")
 
     conn = get_connection(resolved_db)
     try:

@@ -12,22 +12,34 @@ Local-first strength, muscle stimulus, and nutrition telemetry application backe
 
 ### 1. Backend (FastAPI + SQLite)
 
+Recommended (`uv`):
+
 ```bash
 cd backend
-pip install -r requirements.txt
+uv sync
 cp .env.example .env   # Optional: add GEMINI_API_KEY for AI parsing & summaries
 ```
 
 Seed the shared food catalog (and optionally backfill baseline history):
 
 ```bash
-python -m app.db.seed_food_db
-python -m scripts.seed_my_history
+uv run python -m app.db.seed_food_db
+uv run python -m scripts.seed_my_history
 ```
 
 Start the FastAPI server:
 
 ```bash
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+Or with standard `pip` + venv:
+
+```bash
+cd backend
+pip install -r requirements.txt
+cp .env.example .env
+python -m app.db.seed_food_db
 uvicorn app.main:app --reload --port 8000
 ```
 

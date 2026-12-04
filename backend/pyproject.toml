@@ -1,0 +1,18 @@
+[project]
+name = "fitness-telemetry-backend"
+version = "0.1.0"
+description = "Deterministic fitness, muscle stimulus, and nutrition telemetry backend"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "pandas>=2.2.0",
+    "openpyxl>=3.1.0",
+    "google-genai>=1.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
