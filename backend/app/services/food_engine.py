@@ -11,6 +11,7 @@ from typing import Any
 from app.config import DB_PATH
 from app.db.repositories import (
     get_food_by_id,
+    get_food_logs_by_date_range,
     get_user,
     insert_food_log,
     search_food_catalog,
@@ -184,6 +185,8 @@ def log_meal_item(
         computed_protein_g=macros["protein_g"],
         logged_date=resolved_date,
         db_path=db_path,
+        computed_carbs_g=macros["carbs_g"],
+        computed_fat_g=macros["fat_g"],
     )
 
     return {
@@ -195,6 +198,69 @@ def log_meal_item(
         "carbs_g": macros["carbs_g"],
         "fat_g": macros["fat_g"],
     }
+
+
+def get_user_meals(
+    user_id: str,
+    target_date: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    db_path: Path = DB_PATH,
+) -> list[dict[str, Any]]:
+    """Return user-scoped meal logs with macro breakdowns ordered newest first."""
+    if get_user(user_id, db_path=db_path) is None:
+        raise ValueError(f"User '{user_id}' not found.")
+
+    if target_date is not None:
+        resolved = str(target_date).strip()
+        date.fromisoformat(resolved)
+        resolved_start = resolved
+        resolved_end = resolved
+    elif start_date is not None or end_date is not None:
+        resolved_start = "1970-01-01" if start_date is None else str(start_date).strip()
+        resolved_end = "2099-12-31" if end_date is None else str(end_date).strip()
+        date.fromisoformat(resolved_start)
+        date.fromisoformat(resolved_end)
+    else:
+        today_str = date.today().isoformat()
+        resolved_start = today_str
+        resolved_end = today_str
+
+    rows = get_food_logs_by_date_range(
+        user_id,
+        resolved_start,
+        resolved_end,
+        db_path=db_path,
+    )
+
+    meals: list[dict[str, Any]] = []
+    for row in reversed(rows):
+        base_amount = float(row.get("base_amount") or 0.0)
+        qty = float(row.get("quantity") or 0.0)
+        carbs_g = float(row.get("computed_carbs_g") or 0.0)
+        fat_g = float(row.get("computed_fat_g") or 0.0)
+        if carbs_g == 0.0 and row.get("carbs_per_base_g") and base_amount > 0:
+            carbs_g = round(float(row["carbs_per_base_g"]) * (qty / base_amount), 2)
+        if fat_g == 0.0 and row.get("fat_per_base_g") and base_amount > 0:
+            fat_g = round(float(row["fat_per_base_g"]) * (qty / base_amount), 2)
+
+        meals.append(
+            {
+                "log_id": row["log_id"],
+                "user_id": row["user_id"],
+                "food_id": row["food_id"],
+                "name": row.get("food_name") or row["food_id"],
+                "base_unit": row.get("base_unit") or "serving",
+                "quantity": qty,
+                "calories": round(float(row["computed_calories"]), 2),
+                "protein_g": round(float(row["computed_protein_g"]), 2),
+                "carbs_g": round(carbs_g, 2),
+                "fat_g": round(fat_g, 2),
+                "logged_date": row["logged_date"],
+                "logged_at": row["logged_at"],
+            }
+        )
+    return meals
 
 
 def register_custom_food(

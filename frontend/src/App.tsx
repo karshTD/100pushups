@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { AiCoachDrawer } from './components/AiCoachDrawer';
 import { BodySilhouette } from './components/BodySilhouette';
@@ -21,10 +21,12 @@ import {
   createUser,
   deleteMeal,
   getDashboard,
+  getMeals,
   getUsers,
   getWorkouts,
   logMeal,
   logWorkout,
+  updateUser,
   type BackendUser,
   type DashboardAnalyticsResponse,
   type LoggedMealResponse,
@@ -331,10 +333,23 @@ function buildProgressionFromBackend(
   return {progression, exerciseLabels};
 }
 
+function mapMealsFromBackend(remoteMeals: LoggedMealResponse[]): MealEntry[] {
+  return remoteMeals.map((m) => ({
+    id: m.log_id,
+    name: `${m.name} (${m.quantity} ${m.base_unit})`,
+    protein: Math.round(m.protein_g),
+    calories: Math.round(m.calories),
+    carbs: Math.round(m.carbs_g),
+    fat: Math.round(m.fat_g),
+    loggedAt: m.logged_at,
+  }));
+}
+
 function applyDashboardTelemetry(
   current: UserTelemetry,
   analytics: DashboardAnalyticsResponse,
-  sessions: WorkoutSessionRecord[]
+  sessions: WorkoutSessionRecord[],
+  remoteMeals?: LoggedMealResponse[]
 ): UserTelemetry {
   const normalizedBodyType =
     analytics.body_model_type === 'endomorph' ? 'endomorph' : 'mesomorph';
@@ -365,8 +380,11 @@ function applyDashboardTelemetry(
     proteinTarget: analytics.nutrition.target_protein_g,
     calorieHit: Math.round(analytics.nutrition.consumed_calories),
     calorieTarget: analytics.nutrition.target_calories,
-    carbsHit: 0,
-    fatHit: 0,
+    carbsHit: Math.round(analytics.nutrition.consumed_carbs_g ?? 0),
+    carbsTarget: Math.round(analytics.nutrition.target_carbs_g ?? current.carbsTarget),
+    fatHit: Math.round(analytics.nutrition.consumed_fat_g ?? 0),
+    fatTarget: Math.round(analytics.nutrition.target_fat_g ?? current.fatTarget),
+    meals: remoteMeals ? mapMealsFromBackend(remoteMeals) : current.meals,
     metrics: {
       ...current.metrics,
       bodyType: normalizedBodyType,
@@ -388,6 +406,8 @@ function applyBackendProfile(
     label: remote.display_name || current.label,
     calorieTarget: remote.daily_calorie_target,
     proteinTarget: remote.daily_protein_target_g,
+    carbsTarget: remote.daily_carbs_target_g ?? current.carbsTarget,
+    fatTarget: remote.daily_fat_target_g ?? current.fatTarget,
     metrics: {
       ...current.metrics,
       bodyType: normalizedBodyType,
@@ -413,7 +433,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(() => parseTabFromHash());
   const [profile, setProfile] = useState<ProfileMode>('userA');
   const [anatomyView, setAnatomyView] = useState<AnatomyView>('front');
-  const [exercise, setExercise] = useState<ExerciseKey>('bench');
+  const [exercise, setExercise] = useState<ExerciseKey>('bench_press');
   const [granularity, setGranularity] = useState<Granularity>('session');
 
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
@@ -426,8 +446,9 @@ export default function App() {
   }>({
     userId: 'userA',
     muscle: null,
-    exercise: 'bench',
+    exercise: 'bench_press',
   });
+  const renameTimersRef = useRef<Partial<Record<UserId, number>>>({});
 
   // Load backend profiles from SQLite on mount, bootstrapping default profiles if empty
   useEffect(() => {
@@ -512,14 +533,15 @@ export default function App() {
     signal?: AbortSignal
   ): Promise<void> => {
     const activeBackendId = backendUserIds[targetSlot];
-    const [dashboard, sessions] = await Promise.all([
+    const [dashboard, sessions, meals] = await Promise.all([
       getDashboard(activeBackendId, {daysWindow: 7, signal}),
       getWorkouts(activeBackendId, {signal}),
+      getMeals(activeBackendId, {signal}),
     ]);
     if (signal?.aborted) return;
     setUsers((prev) => ({
       ...prev,
-      [targetSlot]: applyDashboardTelemetry(prev[targetSlot], dashboard, sessions),
+      [targetSlot]: applyDashboardTelemetry(prev[targetSlot], dashboard, sessions, meals),
     }));
   };
 
@@ -532,7 +554,7 @@ export default function App() {
     const syncLiveTelemetry = async () => {
       try {
         if (profile === 'compare') {
-          const [cmp, sessionsA, sessionsB] = await Promise.all([
+          const [cmp, sessionsA, sessionsB, mealsA, mealsB] = await Promise.all([
             compareUsers(
               backendUserIds.userA,
               backendUserIds.userB,
@@ -541,11 +563,13 @@ export default function App() {
             ),
             getWorkouts(backendUserIds.userA, {signal: controller.signal}),
             getWorkouts(backendUserIds.userB, {signal: controller.signal}),
+            getMeals(backendUserIds.userA, {signal: controller.signal}),
+            getMeals(backendUserIds.userB, {signal: controller.signal}),
           ]);
           if (controller.signal.aborted) return;
           setUsers((prev) => ({
-            userA: applyDashboardTelemetry(prev.userA, cmp.user_a, sessionsA),
-            userB: applyDashboardTelemetry(prev.userB, cmp.user_b, sessionsB),
+            userA: applyDashboardTelemetry(prev.userA, cmp.user_a, sessionsA, mealsA),
+            userB: applyDashboardTelemetry(prev.userB, cmp.user_b, sessionsB, mealsB),
           }));
         } else {
           await refreshSlotTelemetry(profile, controller.signal);
@@ -651,6 +675,16 @@ export default function App() {
         label: trimmed,
       },
     }));
+    const existingTimer = renameTimersRef.current[userId];
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const targetBackendId = backendUserIds[userId];
+    renameTimersRef.current[userId] = window.setTimeout(() => {
+      void updateUser(targetBackendId, { display_name: trimmed }).catch((err) => {
+        console.warn('Unable to persist nickname:', err);
+      });
+    }, 400);
   };
 
   const handleSaveProfile = (
@@ -674,6 +708,16 @@ export default function App() {
         fatTarget: updates.fatTarget,
       },
     }));
+    const targetBackendId = backendUserIds[userId];
+    void updateUser(targetBackendId, {
+      body_model_type: updates.metrics.bodyType,
+      daily_calorie_target: updates.calorieTarget,
+      daily_protein_target_g: updates.proteinTarget,
+      daily_carbs_target_g: updates.carbsTarget,
+      daily_fat_target_g: updates.fatTarget,
+    }).catch((err) => {
+      console.warn('Unable to persist profile targets:', err);
+    });
   };
 
   const handleLogMeal = async (
@@ -799,7 +843,7 @@ export default function App() {
     const fresh = structuredClone(INITIAL_USERS);
     setUsers(fresh);
     setCustomExercises([]);
-    setExercise('bench');
+    setExercise('bench_press');
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(CUSTOM_EXERCISES_KEY);

@@ -108,64 +108,67 @@ export const ROUTINE_PRESETS: { name: string; daysPerWeek: number; schedule: Rec
 
 export const EXERCISE_CATALOG: ExerciseCatalogItem[] = [
   // Chest
-  { key: 'bench', label: 'Bench Press', shortLabel: 'Bench', muscle: 'chest' },
-  { key: 'peck-decks', label: 'Peck Decks', shortLabel: 'Peck Decks', muscle: 'chest' },
-  { key: 'incline-db-press', label: 'Incline Dumbbell Press', shortLabel: 'Incline DB', muscle: 'chest' },
-  { key: 'chest-fly', label: 'Cable Chest Fly', shortLabel: 'Chest Fly', muscle: 'chest' },
-  { key: 'weighted-dips', label: 'Weighted Dips', shortLabel: 'Dips', muscle: 'chest' },
+  { key: 'bench_press', label: 'Bench Press', shortLabel: 'Bench', muscle: 'chest' },
+  { key: 'db_chest_press', label: 'DB Chest Press', shortLabel: 'DB Chest', muscle: 'chest' },
+  { key: 'peck_decks', label: 'Peck Decks', shortLabel: 'Peck Decks', muscle: 'chest' },
+  { key: 'incline_db_press', label: 'Incline Dumbbell Press', shortLabel: 'Incline DB', muscle: 'chest' },
+  { key: 'chest_fly', label: 'Cable Chest Fly', shortLabel: 'Chest Fly', muscle: 'chest' },
+  { key: 'weighted_dips', label: 'Weighted Dips', shortLabel: 'Dips', muscle: 'chest' },
   { key: 'pushups', label: 'Pushups', shortLabel: 'Pushups', muscle: 'chest', isBodyweight: true },
 
   // Shoulders
-  { key: 'overhead-press', label: 'Overhead Press', shortLabel: 'OHP', muscle: 'shoulders' },
-  { key: 'lateral-raises', label: 'Lateral Raises', shortLabel: 'Lat Raise', muscle: 'shoulders' },
-  { key: 'arnold-press', label: 'Arnold Press', shortLabel: 'Arnold', muscle: 'shoulders' },
-  { key: 'face-pulls', label: 'Face Pulls', shortLabel: 'Face Pull', muscle: 'shoulders' },
+  { key: 'db_shoulder_press', label: 'DB Shoulder Press', shortLabel: 'DB Press', muscle: 'shoulders' },
+  { key: 'overhead_press', label: 'Overhead Press', shortLabel: 'OHP', muscle: 'shoulders' },
+  { key: 'lateral_raises', label: 'Lateral Raises', shortLabel: 'Lat Raise', muscle: 'shoulders' },
+  { key: 'arnold_press', label: 'Arnold Press', shortLabel: 'Arnold', muscle: 'shoulders' },
+  { key: 'face_pulls', label: 'Face Pulls', shortLabel: 'Face Pull', muscle: 'shoulders' },
 
   // Triceps
-  { key: 'tricep-pushdowns', label: 'Tricep Pushdowns', shortLabel: 'Pushdown', muscle: 'triceps' },
+  { key: 'tricep_pushdown', label: 'Tricep Pushdowns', shortLabel: 'Pushdown', muscle: 'triceps' },
   { key: 'skullcrushers', label: 'Skullcrushers', shortLabel: 'Skullcrusher', muscle: 'triceps' },
-  { key: 'overhead-tricep-ext', label: 'Overhead Tricep Ext.', shortLabel: 'OH Tricep', muscle: 'triceps' },
+  { key: 'overhead_tricep_ext', label: 'Overhead Tricep Ext.', shortLabel: 'OH Tricep', muscle: 'triceps' },
 
   // Biceps
-  { key: 'curl', label: 'Bicep Curl', shortLabel: 'Curl', muscle: 'biceps' },
-  { key: 'hammer-curl', label: 'Hammer Curl', shortLabel: 'Hammer', muscle: 'biceps' },
-  { key: 'preacher-curl', label: 'Preacher Curl', shortLabel: 'Preacher', muscle: 'biceps' },
+  { key: 'db_curl', label: 'Bicep Curl', shortLabel: 'DB Curl', muscle: 'biceps' },
+  { key: 'hammer_curl', label: 'Hammer Curl', shortLabel: 'Hammer', muscle: 'biceps' },
+  { key: 'preacher_curl', label: 'Preacher Curl', shortLabel: 'Preacher', muscle: 'biceps' },
 
   // Back
-  { key: 'pull-ups', label: 'Pull-Ups', shortLabel: 'Pull-Ups', muscle: 'back', isBodyweight: true },
-  { key: 'barbell-row', label: 'Barbell Row', shortLabel: 'BB Row', muscle: 'back' },
-  { key: 'lat-pulldown', label: 'Lat Pulldown', shortLabel: 'Pulldown', muscle: 'back' },
-  { key: 'seated-cable-row', label: 'Seated Cable Row', shortLabel: 'Cable Row', muscle: 'back' },
+  { key: 'pull_ups', label: 'Pull-Ups', shortLabel: 'Pull-Ups', muscle: 'back', isBodyweight: true },
+  { key: 'barbell_row', label: 'Barbell Row', shortLabel: 'BB Row', muscle: 'back' },
+  { key: 'lat_pulldown', label: 'Lat Pulldown', shortLabel: 'Pulldown', muscle: 'back' },
+  { key: 'seated_cable_row', label: 'Seated Cable Row', shortLabel: 'Cable Row', muscle: 'back' },
   { key: 'deadlift', label: 'Deadlift', shortLabel: 'Deadlift', muscle: 'back' },
 
   // Core
-  { key: 'hanging-leg-raise', label: 'Hanging Leg Raise', shortLabel: 'Leg Raise', muscle: 'core', isBodyweight: true },
-  { key: 'cable-crunch', label: 'Cable Crunch', shortLabel: 'Crunch', muscle: 'core' },
-  { key: 'ab-wheel', label: 'Ab Wheel Rollout', shortLabel: 'Ab Wheel', muscle: 'core', isBodyweight: true },
+  { key: 'hanging_leg_raise', label: 'Hanging Leg Raise', shortLabel: 'Leg Raise', muscle: 'core', isBodyweight: true },
+  { key: 'cable_crunch', label: 'Cable Crunch', shortLabel: 'Crunch', muscle: 'core' },
+  { key: 'ab_wheel', label: 'Ab Wheel Rollout', shortLabel: 'Ab Wheel', muscle: 'core', isBodyweight: true },
 
   // Quads
+  { key: 'smith_squat', label: 'Smith Squat', shortLabel: 'Smith Squat', muscle: 'quads' },
   { key: 'squat', label: 'Barbell Squat', shortLabel: 'Squat', muscle: 'quads' },
-  { key: 'weighted-squats', label: 'Weighted Squats', shortLabel: 'Weighted Squats', muscle: 'quads' },
-  { key: 'bw-squats', label: 'BW Squats', shortLabel: 'BW Squats', muscle: 'quads', isBodyweight: true },
-  { key: 'leg-press', label: 'Leg Press', shortLabel: 'Leg Press', muscle: 'quads' },
-  { key: 'bulgarian-split-squat', label: 'Bulgarian Split Squat', shortLabel: 'Split Squat', muscle: 'quads' },
-  { key: 'leg-extension', label: 'Leg Extension', shortLabel: 'Leg Ext', muscle: 'quads' },
+  { key: 'weighted_squats', label: 'Weighted Squats', shortLabel: 'Weighted Squats', muscle: 'quads' },
+  { key: 'bw_squats', label: 'BW Squats', shortLabel: 'BW Squats', muscle: 'quads', isBodyweight: true },
+  { key: 'leg_press', label: 'Leg Press', shortLabel: 'Leg Press', muscle: 'quads' },
+  { key: 'bulgarian_split_squat', label: 'Bulgarian Split Squat', shortLabel: 'Split Squat', muscle: 'quads' },
+  { key: 'leg_extension', label: 'Leg Extension', shortLabel: 'Leg Ext', muscle: 'quads' },
 
   // Hamstrings
-  { key: 'romanian-deadlift', label: 'Romanian Deadlift', shortLabel: 'RDL', muscle: 'hamstrings' },
-  { key: 'leg-curl', label: 'Seated Leg Curl', shortLabel: 'Leg Curl', muscle: 'hamstrings' },
-  { key: 'hip-thrust', label: 'Hip Thrust', shortLabel: 'Hip Thrust', muscle: 'hamstrings' },
+  { key: 'romanian_deadlift', label: 'Romanian Deadlift', shortLabel: 'RDL', muscle: 'hamstrings' },
+  { key: 'leg_curl', label: 'Seated Leg Curl', shortLabel: 'Leg Curl', muscle: 'hamstrings' },
+  { key: 'hip_thrust', label: 'Hip Thrust', shortLabel: 'Hip Thrust', muscle: 'hamstrings' },
 ];
 
 export const MUSCLE_DEFAULT_EXERCISE: Record<MuscleId, ExerciseKey> = {
-  chest: 'bench',
-  shoulders: 'overhead-press',
-  triceps: 'tricep-pushdowns',
-  biceps: 'curl',
-  back: 'barbell-row',
-  core: 'cable-crunch',
-  quads: 'squat',
-  hamstrings: 'romanian-deadlift',
+  chest: 'bench_press',
+  shoulders: 'db_shoulder_press',
+  triceps: 'tricep_pushdown',
+  biceps: 'db_curl',
+  back: 'barbell_row',
+  core: 'cable_crunch',
+  quads: 'smith_squat',
+  hamstrings: 'romanian_deadlift',
 };
 
 export function normalizeExerciseKey(
@@ -715,7 +718,7 @@ export function getCoachBullets(
 ): string[] {
   const lagging = Object.values(user.muscles).filter((m) => m.hits === 0);
   const peak = Object.values(user.muscles).sort((a, b) => b.hits - a.hits)[0];
-  const benchPts = user.progression.bench?.session ?? [];
+  const benchPts = user.progression.bench_press?.session ?? user.progression.bench?.session ?? [];
   const benchDelta =
     benchPts.length >= 2
       ? Number((benchPts[benchPts.length - 1].w - benchPts[0].w).toFixed(1))

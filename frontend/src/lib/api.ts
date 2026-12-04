@@ -4,6 +4,8 @@ export interface BackendUser {
   body_model_type: string;
   daily_calorie_target: number;
   daily_protein_target_g: number;
+  daily_carbs_target_g?: number;
+  daily_fat_target_g?: number;
   created_at: string;
 }
 
@@ -13,6 +15,17 @@ export interface CreateUserPayload {
   body_model_type: string;
   daily_calorie_target: number;
   daily_protein_target_g: number;
+  daily_carbs_target_g?: number;
+  daily_fat_target_g?: number;
+}
+
+export interface UpdateUserPayload {
+  display_name?: string;
+  body_model_type?: string;
+  daily_calorie_target?: number;
+  daily_protein_target_g?: number;
+  daily_carbs_target_g?: number;
+  daily_fat_target_g?: number;
 }
 
 export interface NutritionSummary {
@@ -25,6 +38,14 @@ export interface NutritionSummary {
   consumed_protein_g: number;
   remaining_protein_g: number;
   protein_completion_pct: number;
+  target_carbs_g?: number;
+  consumed_carbs_g?: number;
+  remaining_carbs_g?: number;
+  carbs_completion_pct?: number;
+  target_fat_g?: number;
+  consumed_fat_g?: number;
+  remaining_fat_g?: number;
+  fat_completion_pct?: number;
   meal_count: number;
 }
 
@@ -286,6 +307,13 @@ export function createUser(payload: CreateUserPayload): Promise<BackendUser> {
   });
 }
 
+export function updateUser(userId: string, payload: UpdateUserPayload): Promise<BackendUser> {
+  return apiRequest<BackendUser>(buildUrl(`/api/users/${encodeURIComponent(userId)}`), {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function getDashboard(
   userId: string,
   params?: {targetDate?: string; daysWindow?: number; signal?: AbortSignal}
@@ -336,6 +364,20 @@ export function parseMealText(rawText: string): Promise<ParseMealResponse> {
     method: 'POST',
     body: JSON.stringify({raw_text: rawText}),
   });
+}
+
+export function getMeals(
+  userId: string,
+  params?: {targetDate?: string; startDate?: string; endDate?: string; signal?: AbortSignal}
+): Promise<LoggedMealResponse[]> {
+  return apiRequest<LoggedMealResponse[]>(
+    buildUrl(`/api/meals/${encodeURIComponent(userId)}`, {
+      target_date: params?.targetDate,
+      start_date: params?.startDate,
+      end_date: params?.endDate,
+    }),
+    {signal: params?.signal}
+  );
 }
 
 export function logMeal(payload: LogMealPayload): Promise<LoggedMealResponse> {

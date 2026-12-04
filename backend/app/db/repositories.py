@@ -41,6 +41,8 @@ def create_user(
     daily_calorie_target: int,
     daily_protein_target_g: float,
     db_path: Path = DB_PATH,
+    daily_carbs_target_g: float = 240.0,
+    daily_fat_target_g: float = 65.0,
 ) -> dict[str, Any]:
     """Create a user profile and return the inserted record."""
     created_at = _utc_now_iso()
@@ -49,8 +51,9 @@ def create_user(
             """
             INSERT INTO users (
                 user_id, display_name, body_model_type,
-                daily_calorie_target, daily_protein_target_g, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?);
+                daily_calorie_target, daily_protein_target_g,
+                daily_carbs_target_g, daily_fat_target_g, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
             """,
             (
                 user_id,
@@ -58,6 +61,8 @@ def create_user(
                 body_model_type,
                 int(daily_calorie_target),
                 float(daily_protein_target_g),
+                float(daily_carbs_target_g),
+                float(daily_fat_target_g),
                 created_at,
             ),
         )
@@ -67,6 +72,54 @@ def create_user(
             (user_id,),
         ).fetchone()
     return dict(row)
+
+
+def update_user(
+    user_id: str,
+    *,
+    display_name: str | None = None,
+    body_model_type: str | None = None,
+    daily_calorie_target: int | None = None,
+    daily_protein_target_g: float | None = None,
+    daily_carbs_target_g: float | None = None,
+    daily_fat_target_g: float | None = None,
+    db_path: Path = DB_PATH,
+) -> dict[str, Any] | None:
+    """Update editable profile fields for user_id and return the updated record."""
+    updates: list[str] = []
+    params: list[Any] = []
+    if display_name is not None:
+        updates.append("display_name = ?")
+        params.append(display_name)
+    if body_model_type is not None:
+        updates.append("body_model_type = ?")
+        params.append(body_model_type)
+    if daily_calorie_target is not None:
+        updates.append("daily_calorie_target = ?")
+        params.append(int(daily_calorie_target))
+    if daily_protein_target_g is not None:
+        updates.append("daily_protein_target_g = ?")
+        params.append(float(daily_protein_target_g))
+    if daily_carbs_target_g is not None:
+        updates.append("daily_carbs_target_g = ?")
+        params.append(float(daily_carbs_target_g))
+    if daily_fat_target_g is not None:
+        updates.append("daily_fat_target_g = ?")
+        params.append(float(daily_fat_target_g))
+
+    with _db_session(db_path) as conn:
+        if updates:
+            params.append(user_id)
+            conn.execute(
+                f"UPDATE users SET {', '.join(updates)} WHERE user_id = ?;",
+                params,
+            )
+            conn.commit()
+        row = conn.execute(
+            "SELECT * FROM users WHERE user_id = ?;",
+            (user_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def get_user(user_id: str, db_path: Path = DB_PATH) -> dict[str, Any] | None:
@@ -226,6 +279,8 @@ def insert_food_log(
     computed_protein_g: float,
     logged_date: str,
     db_path: Path = DB_PATH,
+    computed_carbs_g: float = 0.0,
+    computed_fat_g: float = 0.0,
 ) -> dict[str, Any]:
     """Insert a user-scoped food log entry and return the created row."""
     log_id = str(uuid.uuid4())
@@ -235,8 +290,10 @@ def insert_food_log(
             """
             INSERT INTO food_logs (
                 log_id, user_id, food_id, quantity,
-                computed_calories, computed_protein_g, logged_date, logged_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                computed_calories, computed_protein_g,
+                computed_carbs_g, computed_fat_g,
+                logged_date, logged_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             (
                 log_id,
@@ -245,6 +302,8 @@ def insert_food_log(
                 float(quantity),
                 float(computed_calories),
                 float(computed_protein_g),
+                float(computed_carbs_g),
+                float(computed_fat_g),
                 logged_date,
                 logged_at,
             ),
@@ -271,7 +330,9 @@ def get_food_logs_by_date_range(
                 fl.*,
                 fc.name AS food_name,
                 fc.base_unit,
-                fc.base_amount
+                fc.base_amount,
+                fc.carbs_per_base_g,
+                fc.fat_per_base_g
             FROM food_logs fl
             LEFT JOIN food_catalog fc ON fc.food_id = fl.food_id
             WHERE fl.user_id = ?

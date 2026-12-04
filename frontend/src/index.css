@@ -285,14 +285,29 @@
   grid-area: 1 / 1;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  transition: visibility 0s linear calc(280ms + var(--flip-delay, 0ms));
 }
 
 .flip-face-front {
-  transform: rotateY(0deg) translateZ(0.5px);
+  transform: rotateY(0deg) translateZ(1px);
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .flip-face-back {
-  transform: rotateY(180deg) translateZ(0.5px);
+  transform: rotateY(180deg) translateZ(1px);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.flip-card.is-flipped .flip-face-front {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.flip-card.is-flipped .flip-face-back {
+  visibility: visible;
+  pointer-events: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

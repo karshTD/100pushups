@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.db.repositories import create_user, get_user, list_users
+from app.db.repositories import create_user, get_user, list_users, update_user
 from app.services.analytics_service import compare_users, get_user_analytics
 from app.services.gemini_service import generate_coach_summary
 
@@ -19,6 +19,17 @@ class UserCreateRequest(BaseModel):
     body_model_type: str
     daily_calorie_target: int
     daily_protein_target_g: float
+    daily_carbs_target_g: float = 240.0
+    daily_fat_target_g: float = 65.0
+
+
+class UserUpdateRequest(BaseModel):
+    display_name: str | None = None
+    body_model_type: str | None = None
+    daily_calorie_target: int | None = None
+    daily_protein_target_g: float | None = None
+    daily_carbs_target_g: float | None = None
+    daily_fat_target_g: float | None = None
 
 
 class SummaryRequest(BaseModel):
@@ -62,12 +73,55 @@ def create_user_endpoint(payload: UserCreateRequest) -> dict[str, Any]:
             body_model_type=cleaned_model,
             daily_calorie_target=payload.daily_calorie_target,
             daily_protein_target_g=payload.daily_protein_target_g,
+            daily_carbs_target_g=payload.daily_carbs_target_g,
+            daily_fat_target_g=payload.daily_fat_target_g,
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"User '{cleaned_user_id}' already exists.",
         ) from exc
+
+
+@router.patch("/users/{user_id}")
+def update_user_endpoint(user_id: str, payload: UserUpdateRequest) -> dict[str, Any]:
+    """Update editable profile attributes and daily macro targets for user_id."""
+    if get_user(user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{user_id}' not found.",
+        )
+
+    cleaned_name = payload.display_name.strip() if payload.display_name is not None else None
+    cleaned_model = payload.body_model_type.strip() if payload.body_model_type is not None else None
+    if cleaned_name is not None and not cleaned_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="display_name must be non-empty.")
+    if cleaned_model is not None and not cleaned_model:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="body_model_type must be non-empty.")
+
+    for field_name, val in (
+        ("daily_calorie_target", payload.daily_calorie_target),
+        ("daily_protein_target_g", payload.daily_protein_target_g),
+        ("daily_carbs_target_g", payload.daily_carbs_target_g),
+        ("daily_fat_target_g", payload.daily_fat_target_g),
+    ):
+        if val is not None and val < 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{field_name} must be non-negative.",
+            )
+
+    updated = update_user(
+        user_id,
+        display_name=cleaned_name,
+        body_model_type=cleaned_model,
+        daily_calorie_target=payload.daily_calorie_target,
+        daily_protein_target_g=payload.daily_protein_target_g,
+        daily_carbs_target_g=payload.daily_carbs_target_g,
+        daily_fat_target_g=payload.daily_fat_target_g,
+    )
+    assert updated is not None
+    return updated
 
 
 @router.get("/dashboard/{user_id}")

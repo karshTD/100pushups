@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
     body_model_type TEXT NOT NULL,
     daily_calorie_target INTEGER NOT NULL,
     daily_protein_target_g REAL NOT NULL,
+    daily_carbs_target_g REAL NOT NULL DEFAULT 240.0,
+    daily_fat_target_g REAL NOT NULL DEFAULT 65.0,
     created_at TEXT NOT NULL
 );
 
@@ -42,6 +44,8 @@ CREATE TABLE IF NOT EXISTS food_logs (
     quantity REAL NOT NULL,
     computed_calories REAL NOT NULL,
     computed_protein_g REAL NOT NULL,
+    computed_carbs_g REAL NOT NULL DEFAULT 0.0,
+    computed_fat_g REAL NOT NULL DEFAULT 0.0,
     logged_date TEXT NOT NULL,
     logged_at TEXT NOT NULL
 );
@@ -91,11 +95,49 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
     return conn
 
 
+def _ensure_column_migrations(conn: sqlite3.Connection) -> None:
+    """Safely add carbs/fat columns to legacy databases and backfill existing food logs."""
+    user_cols = {row["name"] for row in conn.execute("PRAGMA table_info(users);").fetchall()}
+    if "daily_carbs_target_g" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN daily_carbs_target_g REAL NOT NULL DEFAULT 240.0;")
+    if "daily_fat_target_g" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN daily_fat_target_g REAL NOT NULL DEFAULT 65.0;")
+
+    log_cols = {row["name"] for row in conn.execute("PRAGMA table_info(food_logs);").fetchall()}
+    added_carbs = False
+    added_fat = False
+    if "computed_carbs_g" not in log_cols:
+        conn.execute("ALTER TABLE food_logs ADD COLUMN computed_carbs_g REAL NOT NULL DEFAULT 0.0;")
+        added_carbs = True
+    if "computed_fat_g" not in log_cols:
+        conn.execute("ALTER TABLE food_logs ADD COLUMN computed_fat_g REAL NOT NULL DEFAULT 0.0;")
+        added_fat = True
+
+    if added_carbs or added_fat:
+        conn.execute(
+            """
+            UPDATE food_logs
+            SET
+                computed_carbs_g = COALESCE((
+                    SELECT ROUND(COALESCE(fc.carbs_per_base_g, 0.0) * food_logs.quantity / fc.base_amount, 2)
+                    FROM food_catalog fc
+                    WHERE fc.food_id = food_logs.food_id AND fc.base_amount > 0
+                ), 0.0),
+                computed_fat_g = COALESCE((
+                    SELECT ROUND(COALESCE(fc.fat_per_base_g, 0.0) * food_logs.quantity / fc.base_amount, 2)
+                    FROM food_catalog fc
+                    WHERE fc.food_id = food_logs.food_id AND fc.base_amount > 0
+                ), 0.0);
+            """
+        )
+
+
 def init_db(db_path: Path = DB_PATH) -> None:
     """Initialize all SQLite tables and indexes if they do not already exist."""
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        _ensure_column_migrations(conn)
         conn.commit()
     finally:
         conn.close()

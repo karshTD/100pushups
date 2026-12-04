@@ -33,6 +33,17 @@ def _classify_heatmap_hits(hits: int) -> dict[str, Any]:
     return {"hits": hits, "status": "peak", "color": "#991b1b"}
 
 
+def _row_macro_g(row: dict[str, Any], computed_key: str, per_base_key: str) -> float:
+    computed = float(row.get(computed_key) or 0.0)
+    if computed > 0:
+        return computed
+    per_base = row.get(per_base_key)
+    base_amount = float(row.get("base_amount") or 0.0)
+    if per_base is not None and float(per_base) > 0 and base_amount > 0:
+        return float(per_base) * (float(row["quantity"]) / base_amount)
+    return 0.0
+
+
 def _build_nutrition_summary(
     user: dict[str, Any],
     day_logs: list[dict[str, Any]],
@@ -40,18 +51,36 @@ def _build_nutrition_summary(
 ) -> dict[str, Any]:
     consumed_calories = round(sum(float(row["computed_calories"]) for row in day_logs), 2)
     consumed_protein_g = round(sum(float(row["computed_protein_g"]) for row in day_logs), 2)
+    consumed_carbs_g = round(
+        sum(_row_macro_g(row, "computed_carbs_g", "carbs_per_base_g") for row in day_logs),
+        2,
+    )
+    consumed_fat_g = round(
+        sum(_row_macro_g(row, "computed_fat_g", "fat_per_base_g") for row in day_logs),
+        2,
+    )
 
     target_calories = float(user["daily_calorie_target"])
     target_protein_g = float(user["daily_protein_target_g"])
+    target_carbs_g = float(user.get("daily_carbs_target_g") or 240.0)
+    target_fat_g = float(user.get("daily_fat_target_g") or 65.0)
 
     remaining_calories = round(max(0.0, target_calories - consumed_calories), 2)
     remaining_protein_g = round(max(0.0, target_protein_g - consumed_protein_g), 2)
+    remaining_carbs_g = round(max(0.0, target_carbs_g - consumed_carbs_g), 2)
+    remaining_fat_g = round(max(0.0, target_fat_g - consumed_fat_g), 2)
 
     calorie_completion_pct = (
         round((consumed_calories / target_calories) * 100.0, 2) if target_calories > 0 else 0.0
     )
     protein_completion_pct = (
         round((consumed_protein_g / target_protein_g) * 100.0, 2) if target_protein_g > 0 else 0.0
+    )
+    carbs_completion_pct = (
+        round((consumed_carbs_g / target_carbs_g) * 100.0, 2) if target_carbs_g > 0 else 0.0
+    )
+    fat_completion_pct = (
+        round((consumed_fat_g / target_fat_g) * 100.0, 2) if target_fat_g > 0 else 0.0
     )
 
     return {
@@ -64,6 +93,14 @@ def _build_nutrition_summary(
         "consumed_protein_g": consumed_protein_g,
         "remaining_protein_g": remaining_protein_g,
         "protein_completion_pct": protein_completion_pct,
+        "target_carbs_g": round(target_carbs_g, 2),
+        "consumed_carbs_g": consumed_carbs_g,
+        "remaining_carbs_g": remaining_carbs_g,
+        "carbs_completion_pct": carbs_completion_pct,
+        "target_fat_g": round(target_fat_g, 2),
+        "consumed_fat_g": consumed_fat_g,
+        "remaining_fat_g": remaining_fat_g,
+        "fat_completion_pct": fat_completion_pct,
         "meal_count": len(day_logs),
     }
 

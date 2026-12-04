@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.db.repositories import delete_food_log, get_food_by_id, get_user
 from app.services.food_engine import (
+    get_user_meals,
     log_meal_item,
     register_custom_food,
     search_foods,
@@ -116,6 +117,30 @@ def log_meal_endpoint(payload: MealLogRequest) -> dict[str, Any]:
             food_id=cleaned_food_id,
             quantity=payload.quantity,
             logged_date=payload.logged_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/meals/{user_id}")
+def get_meals_endpoint(
+    user_id: str,
+    target_date: str | None = Query(default=None),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+) -> list[dict[str, Any]]:
+    """Return user-scoped meal logs for target_date (defaulting to today) or date range."""
+    if get_user(user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{user_id}' not found.",
+        )
+    try:
+        return get_user_meals(
+            user_id=user_id,
+            target_date=target_date,
+            start_date=start_date,
+            end_date=end_date,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

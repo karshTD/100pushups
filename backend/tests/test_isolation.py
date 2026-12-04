@@ -228,7 +228,29 @@ def test_fastapi_endpoints_smoke_and_isolation(isolated_db: Path) -> None:
         payload_a = dash_a.json()
         assert payload_a["user_id"] == "user_a"
         assert payload_a["nutrition"]["consumed_calories"] == 240.0
+        assert payload_a["nutrition"]["consumed_carbs_g"] == 2.0
+        assert payload_a["nutrition"]["consumed_fat_g"] == 1.0
         assert payload_a["progression"]["total_volume_kg"] == 0.0
+
+        meals_a = client.get("/api/meals/user_a", params={"target_date": "2026-02-10"})
+        assert meals_a.status_code == 200
+        meals_a_data = meals_a.json()
+        assert len(meals_a_data) == 1
+        assert meals_a_data[0]["food_id"] == "whey_isolate"
+        assert meals_a_data[0]["carbs_g"] == 2.0
+        assert meals_a_data[0]["fat_g"] == 1.0
+
+        meals_b = client.get("/api/meals/user_b", params={"target_date": "2026-02-10"})
+        assert meals_b.status_code == 200
+        assert meals_b.json() == []
+
+        patch_a = client.patch(
+            "/api/users/user_a",
+            json={"display_name": "Utkarsh", "daily_carbs_target_g": 220.0},
+        )
+        assert patch_a.status_code == 200
+        assert patch_a.json()["display_name"] == "Utkarsh"
+        assert patch_a.json()["daily_carbs_target_g"] == 220.0
 
         cmp_res = client.get(
             "/api/compare",

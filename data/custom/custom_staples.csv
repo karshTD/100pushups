@@ -8,3 +8,9 @@ whey_shake_water,Whey Protein Shake (in Water),"[""whey shake"", ""whey with wat
 whey_shake_milk_pb,Whey Protein Shake (Milk + Peanut Butter),"[""whey milk pb"", ""whey with milk and peanut butter""]",custom_staple,serving,1.0,365.0,35.5,18.0,16.5,CUSTOM,1
 white_rice_cooked,White Rice (Cooked),"[""cooked white rice"", ""steamed rice"", ""chawal"", ""boiled rice""]",custom_staple,g,100.0,130.0,2.7,28.2,0.3,CUSTOM,1
 paneer_raw,Paneer (Raw),"[""raw paneer"", ""cottage cheese"", ""fresh paneer""]",custom_staple,g,100.0,265.0,18.3,1.2,20.8,CUSTOM,1
+milk_toned,"Milk (Toned, 3% Fat)","[""milk"", ""toned milk"", ""amul taaza"", ""mother dairy toned milk"", ""doodh"", ""glass of milk""]",custom_staple,ml,100.0,59.0,3.0,4.8,3.0,CUSTOM,1
+milk_full_cream,"Milk (Full Cream, 6% Fat)","[""full cream milk"", ""amul gold"", ""buffalo milk"", ""whole milk"", ""full fat milk""]",custom_staple,ml,100.0,88.0,3.2,4.8,6.0,CUSTOM,1
+milk_double_toned,"Milk (Double Toned, 1.5% Fat)","[""double toned milk"", ""low fat milk"", ""amul slim n trim"", ""light milk""]",custom_staple,ml,100.0,46.0,3.1,4.9,1.5,CUSTOM,1
+milk_skimmed,"Milk (Skimmed, Fat-Free)","[""skimmed milk"", ""skim milk"", ""fat free milk"", ""nonfat milk""]",custom_staple,ml,100.0,35.0,3.4,5.0,0.2,CUSTOM,1
+milk_whole_cow,Milk (Whole Cow Milk),"[""cow milk"", ""whole cow milk"", ""fresh cow milk""]",custom_staple,ml,100.0,67.0,3.2,4.8,3.8,CUSTOM,1
+milk_soy_unsweetened,Soy Milk (Unsweetened),"[""soy milk"", ""soya milk""]",custom_staple,ml,100.0,33.0,3.3,1.2,1.8,CUSTOM,1

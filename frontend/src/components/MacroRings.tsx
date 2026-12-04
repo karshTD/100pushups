@@ -76,7 +76,12 @@ const NutritionRingItem: React.FC<SingleRingProps> = ({
       >
         <div
           className={`flip-card w-full h-full ${flipped ? 'is-flipped' : ''}`}
-          style={{ transitionDelay: `${staggerMs}ms` }}
+          style={
+            {
+              transitionDelay: `${staggerMs}ms`,
+              '--flip-delay': `${staggerMs}ms`,
+            } as React.CSSProperties
+          }
         >
           {/* Front Face: Clean Thin Percentage / Checkmark Ring */}
           <div aria-hidden={flipped} className={`flip-face flip-face-front ${faceClass}`}>
