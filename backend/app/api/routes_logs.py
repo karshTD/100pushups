@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from app.db.repositories import delete_food_log, get_food_by_id, get_user
+from app.services.food_engine import (
+    log_meal_item,
+    register_custom_food,
+    search_foods,
+)
+from app.services.gemini_service import parse_meal_text
+from app.services.workout_engine import get_session_history, log_workout_session
+
+router = APIRouter(tags=["logs"])
+
+
+class CustomFoodCreateRequest(BaseModel):
+    name: str
+    base_unit: str
+    base_amount: float
+    calories_per_base: float
+    protein_per_base_g: float
+    carbs_per_base_g: float = 0.0
+    fat_per_base_g: float = 0.0
+    aliases: list[str] | None = None
+    priority: int = 1
+
+
+class MealParseRequest(BaseModel):
+    raw_text: str
+
+
+class MealLogRequest(BaseModel):
+    user_id: str
+    food_id: str
+    quantity: float
+    logged_date: str | None = None
+
+
+class WorkoutSetInput(BaseModel):
+    exercise_id: str
+    muscle_group: str
+    weight_kg: float
+    reps: int
+
+
+class WorkoutLogRequest(BaseModel):
+    user_id: str
+    sets: list[WorkoutSetInput] = Field(..., min_length=1)
+    session_date: str | None = None
+    notes: str | None = None
+
+
+@router.get("/foods/search")
+def search_foods_endpoint(
+    q: str = Query(default=""),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> list[dict[str, Any]]:
+    """Search food catalog entries deterministically."""
+    return search_foods(q, limit=limit)
+
+
+@router.post("/catalog/custom", status_code=status.HTTP_201_CREATED)
+def register_custom_food_endpoint(payload: CustomFoodCreateRequest) -> dict[str, Any]:
+    """Register an unknown food item as a priority=1 custom staple."""
+    try:
+        return register_custom_food(
+            name=payload.name,
+            base_unit=payload.base_unit,
+            base_amount=payload.base_amount,
+            calories_per_base=payload.calories_per_base,
+            protein_per_base_g=payload.protein_per_base_g,
+            carbs_per_base_g=payload.carbs_per_base_g,
+            fat_per_base_g=payload.fat_per_base_g,
+            aliases=payload.aliases,
+            priority=payload.priority,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/meals/parse")
+def parse_meal_endpoint(payload: MealParseRequest) -> dict[str, Any]:
+    """Parse messy natural-language meal input into catalog-matched/unmatched candidates."""
+    if not payload.raw_text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="raw_text must be a non-empty string.",
+        )
+    return parse_meal_text(payload.raw_text)
+
+
+@router.post("/meals", status_code=status.HTTP_201_CREATED)
+def log_meal_endpoint(payload: MealLogRequest) -> dict[str, Any]:
+    """Log a confirmed meal item with deterministic macro calculation."""
+    cleaned_user_id = payload.user_id.strip()
+    cleaned_food_id = payload.food_id.strip()
+
+    if not cleaned_user_id or get_user(cleaned_user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{payload.user_id}' not found.",
+        )
+    if not cleaned_food_id or get_food_by_id(cleaned_food_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Food item '{payload.food_id}' not found.",
+        )
+
+    try:
+        return log_meal_item(
+            user_id=cleaned_user_id,
+            food_id=cleaned_food_id,
+            quantity=payload.quantity,
+            logged_date=payload.logged_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.delete("/meals/{user_id}/{log_id}")
+def delete_meal_endpoint(user_id: str, log_id: str) -> dict[str, Any]:
+    """Delete a meal log entry owned by user_id."""
+    if get_user(user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{user_id}' not found.",
+        )
+    deleted = delete_food_log(user_id, log_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Meal log '{log_id}' not found for user '{user_id}'.",
+        )
+    return {"deleted": True, "user_id": user_id, "log_id": log_id}
+
+
+@router.post("/workouts", status_code=status.HTTP_201_CREATED)
+def log_workout_endpoint(payload: WorkoutLogRequest) -> dict[str, Any]:
+    """Append a monotonically numbered workout session and its sets."""
+    if get_user(payload.user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{payload.user_id}' not found.",
+        )
+    try:
+        return log_workout_session(
+            user_id=payload.user_id,
+            sets=[item.model_dump() for item in payload.sets],
+            session_date=payload.session_date,
+            notes=payload.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/workouts/{user_id}")
+def get_workouts_endpoint(
+    user_id: str,
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+) -> list[dict[str, Any]]:
+    """Return user-scoped workout session history within optional date bounds."""
+    if get_user(user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{user_id}' not found.",
+        )
+    try:
+        return get_session_history(
+            user_id=user_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
