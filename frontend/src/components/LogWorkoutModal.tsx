@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import {
   EXERCISE_CATALOG,
   getExerciseFullLabel,
+  getExerciseShortLabel,
   normalizeExerciseKey,
   shiftIsoDate,
 } from '../data/telemetry';
+import { getWorkouts, type WorkoutSessionRecord } from '../lib/api';
 import type {
   ExerciseCatalogItem,
   ExerciseKey,
@@ -28,6 +30,7 @@ interface LogWorkoutModalProps {
   initialMuscle?: MuscleId | null;
   users: UserTelemetry[];
   customExercises: ExerciseCatalogItem[];
+  backendUserIds: Record<UserId, string>;
   onAddCustomExercise: (name: string, muscle: MuscleId, isBodyweight: boolean) => ExerciseCatalogItem;
   onLogWorkout: (
     userId: UserId,
@@ -39,6 +42,7 @@ interface LogWorkoutModalProps {
       reps: number;
       sets: number;
       session_date: string;
+      isBodyweight?: boolean;
     }
   ) => Promise<void>;
 }
@@ -54,6 +58,36 @@ const MUSCLE_OPTIONS: { id: MuscleId; label: string }[] = [
   { id: 'hamstrings', label: 'Hamstrings' },
 ];
 
+interface CompactRow {
+  key: string;
+  exercise: string;
+  sets: number;
+  reps: number;
+  weightLabel: string;
+  muscle: string;
+}
+
+function buildCompactRows(sessions: WorkoutSessionRecord[]): CompactRow[] {
+  const rows: CompactRow[] = [];
+  for (const session of sessions) {
+    // One compact row per session (each submit logs one exercise x N sets).
+    const first = session.sets[0];
+    if (!first) continue;
+    const label = getExerciseShortLabel(first.exercise_id, {}, []);
+    const weightLabel =
+      Number(first.weight_kg) === 0 || first.is_bodyweight ? 'BW' : `${first.weight_kg}kg`;
+    rows.push({
+      key: session.session_id,
+      exercise: label,
+      sets: session.set_count,
+      reps: first.reps,
+      weightLabel,
+      muscle: first.muscle_group,
+    });
+  }
+  return rows;
+}
+
 export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
   open,
   onClose,
@@ -65,6 +99,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
   initialMuscle,
   users,
   customExercises,
+  backendUserIds,
   onAddCustomExercise,
   onLogWorkout,
 }) => {
@@ -73,13 +108,17 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
   const [exerciseInput, setExerciseInput] = useState('');
   const [muscle, setMuscle] = useState<MuscleId>('chest');
   const [isBodyweight, setIsBodyweight] = useState(false);
-  const [weight, setWeight] = useState(80);
-  const [reps, setReps] = useState(8);
+  const [weight, setWeight] = useState(40);
+  const [reps, setReps] = useState(10);
   const [sets, setSets] = useState(4);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState('');
+  const [confirmBanner, setConfirmBanner] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [dateSessions, setDateSessions] = useState<WorkoutSessionRecord[]>([]);
+  const [isLoadingDate, setIsLoadingDate] = useState(false);
+  const openRef = useRef(false);
 
   const activeUserObj = users.find((u) => u.id === targetUser) ?? users[0];
 
@@ -103,43 +142,76 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
   }, [customExercises, activeUserObj]);
 
   useEffect(() => {
-    if (!open) return;
-    const candidateId = profile === 'compare' ? initialUser : profile;
-    const userObj = users.find((u) => u.id === candidateId) ?? users[0];
-    setTargetUser(userObj.id);
-    setSessionDate(selectedDate || todayDate);
+    if (open && !openRef.current) {
+      openRef.current = true;
+      const candidateId = profile === 'compare' ? initialUser : profile;
+      const userObj = users.find((u) => u.id === candidateId) ?? users[0];
+      setTargetUser(userObj.id);
+      setSessionDate(selectedDate || todayDate);
 
-    const catalogItem = [...customExercises, ...EXERCISE_CATALOG].find(
-      (c) => c.key === initialExercise
-    );
-    const resolvedLabel = getExerciseFullLabel(
-      initialExercise,
-      userObj.exerciseLabels,
-      customExercises
-    );
-    setExerciseInput(resolvedLabel);
-    setMuscle(initialMuscle ?? catalogItem?.muscle ?? 'chest');
+      const catalogItem = [...customExercises, ...EXERCISE_CATALOG].find(
+        (c) => c.key === initialExercise
+      );
+      const resolvedLabel = getExerciseFullLabel(
+        initialExercise,
+        userObj.exerciseLabels,
+        customExercises
+      );
+      setExerciseInput(resolvedLabel);
+      setMuscle(initialMuscle ?? catalogItem?.muscle ?? 'chest');
 
-    const pts = userObj.progression[initialExercise]?.session;
-    const last = pts?.[pts.length - 1];
-    if (last) {
-      setIsBodyweight(last.w === 0);
-      setWeight(last.w);
-      setReps(last.r);
-    } else if (catalogItem?.isBodyweight) {
-      setIsBodyweight(true);
-      setWeight(0);
-      setReps(15);
-    } else {
-      setIsBodyweight(false);
-      setWeight(40);
-      setReps(10);
+      const pts = userObj.progression[initialExercise]?.session;
+      const last = pts?.[pts.length - 1];
+      if (last) {
+        setIsBodyweight(last.w === 0);
+        setWeight(last.w);
+        setReps(last.r);
+      } else if (catalogItem?.isBodyweight) {
+        setIsBodyweight(true);
+        setWeight(0);
+        setReps(15);
+      } else {
+        setIsBodyweight(false);
+        setWeight(40);
+        setReps(10);
+      }
+      setSets(4);
+      setShowSuggestions(false);
+      setAddedFeedback('');
+      setConfirmBanner('');
+      setError('');
     }
-    setSets(4);
-    setShowSuggestions(false);
-    setAddedFeedback('');
-    setError('');
-  }, [open, profile, selectedDate, todayDate, initialUser, initialExercise, initialMuscle, users, customExercises]);
+    if (!open) {
+      openRef.current = false;
+    }
+    // Do NOT depend on users/customExercises: saving to the library must not reset the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, profile]);
+
+  // Fetch compact workout table scoped to sessionDate + targetUser.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const backendId = backendUserIds[targetUser];
+    if (!backendId) {
+      setDateSessions([]);
+      return;
+    }
+    setIsLoadingDate(true);
+    getWorkouts(backendId, { startDate: sessionDate, endDate: sessionDate })
+      .then((sessions) => {
+        if (!cancelled) setDateSessions(sessions);
+      })
+      .catch(() => {
+        if (!cancelled) setDateSessions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDate(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, targetUser, sessionDate, backendUserIds]);
 
   const trimmedQuery = exerciseInput.trim();
 
@@ -196,6 +268,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
 
   const effectiveWeight = isBodyweight || weight === 0 ? activeUserObj.metrics.weightKg : weight;
   const tonnageAdded = ((effectiveWeight * reps * sets) / 1000).toFixed(2);
+  const compactRows = useMemo(() => buildCompactRows(dateSessions), [dateSessions]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,6 +284,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
     }
 
     setError('');
+    setConfirmBanner('');
     setIsSubmitting(true);
     try {
       await onLogWorkout(targetUser, {
@@ -221,8 +295,26 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
         reps,
         sets,
         session_date: sessionDate,
+        isBodyweight,
       });
-      onClose();
+      const displayName = matched ? matched.label : trimmedQuery;
+      const weightLabel = isBodyweight || weight === 0 ? 'BW' : `${weight}kg`;
+      setConfirmBanner(`Logged ${displayName} ${sets}×${reps} @ ${weightLabel} on ${sessionDate}`);
+      // Continuous logging: stay open, keep sessionDate + muscle, reset entry fields.
+      setExerciseInput('');
+      setReps(10);
+      setSets(4);
+      if (!isBodyweight && weight === 0) setWeight(40);
+      // Refresh the compact table (non-fatal if it fails; the log already succeeded).
+      try {
+        const refreshed = await getWorkouts(backendUserIds[targetUser], {
+          startDate: sessionDate,
+          endDate: sessionDate,
+        });
+        setDateSessions(refreshed);
+      } catch {
+        // Ignore: table will refresh on next open.
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to log workout session.');
     } finally {
@@ -235,10 +327,18 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
       open={open}
       onClose={onClose}
       title="Log Workout"
-      subtitle={`Estimated volume +${tonnageAdded}t`}
+      subtitle={`Estimated volume +${tonnageAdded}t · stays open for back-to-back sets`}
       disableDismiss={isSubmitting}
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        {confirmBanner && (
+          <div
+            role="status"
+            className="rounded-[14px] bg-[var(--accent-green)]/12 border border-[var(--accent-green)]/25 px-4 py-2.5 text-[14px] font-medium text-[var(--accent-green)]"
+          >
+            {confirmBanner}
+          </div>
+        )}
         {/* Grouped Inset List 1: Profile, Exercise, Muscle */}
         <div className="rounded-[20px] bg-[var(--surface-1)] divide-y divide-[var(--separator)]">
           <div className="min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-4">
@@ -478,20 +578,69 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
           </div>
         </div>
 
+        {/* Compact workout table: strictly Exercise | Set | Rep | Weight | Muscle */}
+        <div className="flex flex-col gap-2">
+          <span className="px-1 text-[13px] font-medium text-[var(--text-secondary)]">
+            Logged on {sessionDate} ({compactRows.length}){isLoadingDate ? ' · loading…' : ''}
+          </span>
+          {compactRows.length > 0 ? (
+            <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--separator)]">
+                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-[var(--text-secondary)]">Exercise</th>
+                    <th scope="col" className="px-2 py-2.5 text-right text-[12px] font-medium text-[var(--text-secondary)]">Set</th>
+                    <th scope="col" className="px-2 py-2.5 text-right text-[12px] font-medium text-[var(--text-secondary)]">Rep</th>
+                    <th scope="col" className="px-2 py-2.5 text-right text-[12px] font-medium text-[var(--text-secondary)]">Weight</th>
+                    <th scope="col" className="px-4 py-2.5 text-right text-[12px] font-medium text-[var(--text-secondary)]">Muscle</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--separator)]">
+                  {compactRows.map((row) => (
+                    <tr key={row.key}>
+                      <td className="px-4 py-2.5 text-[14px] text-[var(--text-primary)] truncate max-w-[140px]">{row.exercise}</td>
+                      <td className="px-2 py-2.5 text-right font-mono text-[14px] tabular-nums text-[var(--text-primary)]">{row.sets}</td>
+                      <td className="px-2 py-2.5 text-right font-mono text-[14px] tabular-nums text-[var(--text-primary)]">{row.reps}</td>
+                      <td className="px-2 py-2.5 text-right font-mono text-[14px] tabular-nums text-[var(--text-primary)]">{row.weightLabel}</td>
+                      <td className="px-4 py-2.5 text-right text-[13px] capitalize text-[var(--text-secondary)]">{row.muscle}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            !isLoadingDate && (
+              <p className="px-1 text-[13px] text-[var(--text-secondary)]">
+                No sets logged on {sessionDate} yet. Log your first exercise above.
+              </p>
+            )
+          )}
+        </div>
+
         {error && (
           <p className="text-[13px] text-[var(--accent-red)] px-1" role="alert">
             {error}
           </p>
         )}
 
-        {/* Single Filled Primary Button */}
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="pressable w-full min-h-[52px] rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold cursor-pointer disabled:opacity-50"
-        >
-          {isSubmitting ? 'Logging Session...' : 'Log Session'}
-        </button>
+        {/* Continuous logging: primary logs and stays open; Done closes. */}
+        <div className="flex gap-2.5">
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="pressable flex-1 min-h-[52px] rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {isSubmitting ? 'Logging…' : 'Log Exercise (stay open)'}
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={onClose}
+            className="pressable min-h-[52px] px-5 rounded-[12px] bg-[var(--surface-1)] text-[15px] font-semibold text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+          >
+            Done
+          </button>
+        </div>
       </form>
     </BottomSheet>
   );

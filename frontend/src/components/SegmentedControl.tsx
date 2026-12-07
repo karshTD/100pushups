@@ -13,6 +13,8 @@ interface SegmentedControlProps<T extends string> {
   size?: 'default' | 'compact';
   fullWidth?: boolean;
   className?: string;
+  disabled?: boolean;
+  tabbable?: boolean;
 }
 
 export function SegmentedControl<T extends string>({
@@ -23,6 +25,8 @@ export function SegmentedControl<T extends string>({
   size = 'default',
   fullWidth = false,
   className = '',
+  disabled = false,
+  tabbable = true,
 }: SegmentedControlProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -100,6 +104,7 @@ export function SegmentedControl<T extends string>({
 
       {options.map((opt, idx) => {
         const active = opt.value === value;
+        const focusable = tabbable && !disabled && active;
         return (
           <button
             key={opt.value}
@@ -109,9 +114,15 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            onClick={() => handleSelect(opt.value)}
-            onKeyDown={(e) => handleKeyDown(e, idx)}
+            aria-disabled={disabled || undefined}
+            tabIndex={focusable ? 0 : -1}
+            disabled={disabled}
+            onClick={() => {
+              if (!disabled) handleSelect(opt.value);
+            }}
+            onKeyDown={(e) => {
+              if (!disabled) handleKeyDown(e, idx);
+            }}
             className={`relative z-10 pressable ${
               fullWidth ? 'flex-1' : ''
             } ${

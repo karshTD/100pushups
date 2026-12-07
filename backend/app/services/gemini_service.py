@@ -98,20 +98,50 @@ _UNIT_ALIASES: dict[str, str] = {
     "gms": "g",
     "gram": "g",
     "grams": "g",
+    "kg": "kg",
+    "kgs": "kg",
+    "kilo": "kg",
+    "kilos": "kg",
+    "kilogram": "kg",
+    "kilograms": "kg",
     "ml": "ml",
-    "l": "ml",
+    "milliliter": "ml",
+    "milliliters": "ml",
+    "millilitre": "ml",
+    "millilitres": "ml",
+    "l": "l",
+    "liter": "l",
+    "liters": "l",
+    "litre": "l",
+    "litres": "l",
+    "lt": "l",
+    "ltr": "l",
+    "glass": "glass",
+    "glasses": "glass",
+    "katori": "katori",
+    "katoris": "katori",
+    "bowl": "katori",
+    "bowls": "katori",
+    "cup": "cup",
+    "cups": "cup",
     "piece": "piece",
     "pieces": "piece",
     "pc": "piece",
     "pcs": "piece",
+    "count": "piece",
+    "counts": "piece",
+    "nos": "piece",
+    "no": "piece",
+    "unit": "piece",
+    "units": "piece",
+    "egg": "piece",
+    "eggs": "piece",
     "serving": "serving",
     "servings": "serving",
     "scoop": "serving",
     "scoops": "serving",
-    "cup": "serving",
-    "cups": "serving",
-    "glass": "serving",
-    "glasses": "serving",
+    "portion": "serving",
+    "portions": "serving",
 }
 
 
@@ -119,29 +149,48 @@ def _fallback_parse_meal_entries(raw_text: str) -> list[ParsedMealItem]:
     """Deterministic regex extraction when Gemini is unconfigured or unavailable."""
     chunks = re.split(r"(?:,|\band\b|\+|&|\n)+", raw_text.strip(), flags=re.IGNORECASE)
     entries: list[ParsedMealItem] = []
+    # Accept attached units like "200g chicken" and "1.5kg paneer".
     pattern = re.compile(
         r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s+(.+?)\s*$"
     )
+    attached_pattern = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*$")
     for chunk in chunks:
         text = chunk.strip()
         if not text:
             continue
+        # Handle a leading "200g ..." style token where unit is attached to the number.
+        attached = attached_pattern.match(text)
+        if attached and attached.group(2).lower() in _UNIT_ALIASES:
+            # e.g. "200g" alone is not a full entry; fall through to main pattern.
+            pass
         match = pattern.match(text)
         if match:
             qty = float(match.group(1))
             raw_unit = (match.group(2) or "").lower()
             rest = match.group(3).strip()
+            # Support "200g chicken breast": group(2) may be part of attached unit.
+            # Re-check when rest is present but raw_unit looks like a unit prefix.
             if raw_unit in _UNIT_ALIASES:
                 unit = _UNIT_ALIASES[raw_unit]
-                if raw_unit == "l":
-                    qty *= 1000.0
                 item_name = rest
             else:
-                unit = "piece"
+                # Unknown unit token is part of the item name (e.g. "roti").
+                unit = "piece" if rest else "serving"
                 item_name = f"{match.group(2)} {rest}".strip() if match.group(2) else rest
             if qty > 0 and item_name:
                 entries.append(ParsedMealItem(item=item_name, quantity=qty, unit=unit))
         else:
+            # No leading quantity: check for attached "200g chicken" without space.
+            attached_qty = re.match(r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(.+?)\s*$", text)
+            if attached_qty:
+                qty = float(attached_qty.group(1))
+                raw_unit = attached_qty.group(2).lower()
+                rest = attached_qty.group(3).strip()
+                if raw_unit in _UNIT_ALIASES and qty > 0 and rest:
+                    entries.append(
+                        ParsedMealItem(item=rest, quantity=qty, unit=_UNIT_ALIASES[raw_unit])
+                    )
+                    continue
             entries.append(ParsedMealItem(item=text, quantity=1.0, unit="serving"))
     return entries
 

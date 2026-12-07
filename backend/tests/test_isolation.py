@@ -10,9 +10,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-import app.config as app_config
-import app.db.connection as db_connection
-import app.db.repositories as repositories
 import app.main as app_main
 from app.db.repositories import (
     create_user,
@@ -23,40 +20,6 @@ from app.db.repositories import (
 from app.services.analytics_service import get_user_analytics
 from app.services.food_engine import log_meal_item
 from app.services.workout_engine import get_session_history, log_workout_session
-
-
-@pytest.fixture()
-def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    db_path = tmp_path / "isolation_test.db"
-    orig_get_connection = db_connection.get_connection
-    orig_init_db = db_connection.init_db
-
-    monkeypatch.setattr(app_config, "DB_PATH", db_path)
-    monkeypatch.setattr(db_connection, "DB_PATH", db_path)
-    monkeypatch.setattr(repositories, "DB_PATH", db_path)
-    monkeypatch.setattr(
-        db_connection,
-        "get_connection",
-        lambda _db_path=db_path: orig_get_connection(db_path),
-    )
-    monkeypatch.setattr(
-        repositories,
-        "get_connection",
-        lambda _db_path=db_path: orig_get_connection(db_path),
-    )
-    monkeypatch.setattr(
-        db_connection,
-        "init_db",
-        lambda _db_path=db_path: orig_init_db(db_path),
-    )
-    monkeypatch.setattr(
-        app_main,
-        "init_db",
-        lambda _db_path=db_path: orig_init_db(db_path),
-    )
-
-    orig_init_db(db_path)
-    return db_path
 
 
 def _seed_test_food(db_path: Path) -> None:

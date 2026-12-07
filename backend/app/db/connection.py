@@ -19,6 +19,15 @@ CREATE TABLE IF NOT EXISTS users (
     daily_protein_target_g REAL NOT NULL,
     daily_carbs_target_g REAL NOT NULL DEFAULT 240.0,
     daily_fat_target_g REAL NOT NULL DEFAULT 65.0,
+    weight_kg REAL,
+    height_cm REAL,
+    age INTEGER,
+    body_fat_pct REAL,
+    training_goal TEXT,
+    routine_name TEXT,
+    days_per_week INTEGER,
+    weekly_schedule TEXT,
+    notes TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -68,6 +77,7 @@ CREATE TABLE IF NOT EXISTS workout_sets (
     muscle_group TEXT NOT NULL,
     weight_kg REAL NOT NULL,
     reps INTEGER NOT NULL,
+    is_bodyweight INTEGER NOT NULL DEFAULT 0,
     logged_at TEXT NOT NULL
 );
 
@@ -96,12 +106,32 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
 
 
 def _ensure_column_migrations(conn: sqlite3.Connection) -> None:
-    """Safely add carbs/fat columns to legacy databases and backfill existing food logs."""
+    """Safely add profile/macro columns to legacy databases and backfill existing food logs."""
     user_cols = {row["name"] for row in conn.execute("PRAGMA table_info(users);").fetchall()}
     if "daily_carbs_target_g" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN daily_carbs_target_g REAL NOT NULL DEFAULT 240.0;")
     if "daily_fat_target_g" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN daily_fat_target_g REAL NOT NULL DEFAULT 65.0;")
+    for col_def in (
+        "weight_kg REAL",
+        "height_cm REAL",
+        "age INTEGER",
+        "body_fat_pct REAL",
+        "training_goal TEXT",
+        "routine_name TEXT",
+        "days_per_week INTEGER",
+        "weekly_schedule TEXT",
+        "notes TEXT",
+    ):
+        col_name = col_def.split()[0]
+        if col_name not in user_cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col_def};")
+
+    set_cols = {row["name"] for row in conn.execute("PRAGMA table_info(workout_sets);").fetchall()}
+    if "is_bodyweight" not in set_cols:
+        conn.execute("ALTER TABLE workout_sets ADD COLUMN is_bodyweight INTEGER NOT NULL DEFAULT 0;")
+        # Legacy zero-weight rows were bodyweight efforts (pushups, leg raises, ...).
+        conn.execute("UPDATE workout_sets SET is_bodyweight = 1 WHERE weight_kg = 0;")
 
     log_cols = {row["name"] for row in conn.execute("PRAGMA table_info(food_logs);").fetchall()}
     added_carbs = False

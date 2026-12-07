@@ -354,12 +354,12 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
             type="button"
             onClick={() => {
               onResetDefaults();
-              onClose();
             }}
+            title="Clears only the local custom exercise library. Backend meals, workouts, and profiles are kept."
             className="pressable w-full min-h-[50px] px-4 rounded-[12px] bg-[var(--surface-1)] text-[var(--accent-red)] text-[15px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" strokeWidth={2} />
-            <span>Reset Local Logs</span>
+            <span>Reset custom library (local only, keeps backend data)</span>
           </button>
         )}
       </div>

@@ -266,7 +266,15 @@ export const MacroRings: React.FC<MacroRingsProps> = ({
           <p className="text-[13px] text-[var(--text-secondary)] tabular-nums">
             {profile === 'compare' ? (
               <>
-                Showing {userA.label} · {userB.label} at{' '}
+                Showing {u.label} (rings) · {userA.label}{' '}
+                <span className="font-medium text-[var(--c-protein)]">
+                  {userA.proteinHit}g P
+                </span>{' '}
+                /{' '}
+                <span className="font-medium text-[var(--c-calories)]">
+                  {userA.calorieHit.toLocaleString()} kcal
+                </span>{' '}
+                · {userB.label}{' '}
                 <span className="font-medium text-[var(--c-protein)]">
                   {userB.proteinHit}g P
                 </span>{' '}

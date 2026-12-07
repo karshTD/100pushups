@@ -1,5 +1,4 @@
 import type {
-  BodyType,
   DayOfWeek,
   ExerciseCatalogItem,
   ExerciseKey,
@@ -8,12 +7,6 @@ import type {
   UserId,
   UserTelemetry,
 } from '../types';
-
-export function getBodyTypeLabel(bodyType: BodyType): string {
-  if (bodyType === 'ectomorph') return 'Ectomorph';
-  if (bodyType === 'endomorph') return 'Endomorph';
-  return 'Mesomorph';
-}
 
 export const DAYS_OF_WEEK: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -226,8 +219,14 @@ export function toDateKey(date: Date): string {
 
 export function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
+  // Calendar-day arithmetic in UTC so YYYY-MM-DD math never drifts across timezones.
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
   return dt.toISOString().slice(0, 10);
+}
+
+export function parseIsoDateLocal(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
 }
 
 export function generateStreakDates(streakDays: number, anchorDate = new Date()): string[] {
@@ -243,14 +242,19 @@ export function generateStreakDates(streakDays: number, anchorDate = new Date())
   return dates;
 }
 
-export function computeCurrentStreak(gymDays: string[], anchorDate = new Date()): number {
+export function computeCurrentStreak(gymDays: string[], anchorDate: Date | string = new Date()): number {
   const set = new Set(gymDays);
   let streak = 0;
-  const cursor = new Date(
-    anchorDate.getFullYear(),
-    anchorDate.getMonth(),
-    anchorDate.getDate()
-  );
+  let cursor: Date;
+  if (typeof anchorDate === 'string') {
+    cursor = parseIsoDateLocal(anchorDate);
+  } else {
+    cursor = new Date(
+      anchorDate.getFullYear(),
+      anchorDate.getMonth(),
+      anchorDate.getDate()
+    );
+  }
   if (!set.has(toDateKey(cursor))) {
     cursor.setDate(cursor.getDate() - 1);
   }
@@ -472,101 +476,6 @@ export const INITIAL_USERS: Record<UserId, UserTelemetry> = {
   },
 };
 
-export function createNewUser(
-  id: UserId,
-  label: string,
-  bodyType: BodyType = 'ectomorph'
-): UserTelemetry {
-  const defaultWeight = bodyType === 'ectomorph' ? 66.0 : bodyType === 'endomorph' ? 88.0 : 76.0;
-  const defaultBodyFat = bodyType === 'ectomorph' ? 11.5 : bodyType === 'endomorph' ? 19.5 : 14.0;
-
-  return {
-    id,
-    label,
-    streakDays: 1,
-    gymDays: generateStreakDates(1),
-    volumeTons: 0,
-    proteinHit: 0,
-    proteinTarget: 155,
-    calorieHit: 0,
-    calorieTarget: 2300,
-    carbsHit: 0,
-    carbsTarget: 260,
-    fatHit: 0,
-    fatTarget: 65,
-    metrics: {
-      weightKg: defaultWeight,
-      heightCm: 178,
-      age: 25,
-      bodyFatPct: defaultBodyFat,
-      bodyType,
-      goal: 'Hypertrophy',
-      routineName: 'PPL + UL',
-      daysPerWeek: 5,
-      weeklySchedule: {
-        Mon: 'Push',
-        Tue: 'Pull',
-        Wed: 'Legs',
-        Thu: 'Rest',
-        Fri: 'Upper',
-        Sat: 'Lower',
-        Sun: 'Rest',
-      },
-      notes: '',
-    },
-    muscles: {
-      chest: { name: 'Chest', hits: 0, last: 'Not yet' },
-      shoulders: { name: 'Shoulders', hits: 0, last: 'Not yet' },
-      triceps: { name: 'Triceps', hits: 0, last: 'Not yet' },
-      biceps: { name: 'Biceps', hits: 0, last: 'Not yet' },
-      back: { name: 'Back', hits: 0, last: 'Not yet' },
-      core: { name: 'Core', hits: 0, last: 'Not yet' },
-      quads: { name: 'Quads', hits: 0, last: 'Not yet' },
-      hamstrings: { name: 'Hamstrings', hits: 0, last: 'Not yet' },
-    },
-    exerciseLabels: { ...DEFAULT_EXERCISE_LABELS },
-    progression: {
-      bench: {
-        session: [{ l: 'S1', w: 50, r: 8 }],
-        week: [{ l: 'W1', w: 50, r: 8 }],
-      },
-      squat: {
-        session: [{ l: 'S1', w: 70, r: 8 }],
-        week: [{ l: 'W1', w: 70, r: 8 }],
-      },
-      curl: {
-        session: [{ l: 'S1', w: 12, r: 10 }],
-        week: [{ l: 'W1', w: 12, r: 10 }],
-      },
-    },
-    meals: [],
-    workouts: [],
-  };
-}
-
-export function getMuscleColor(hits: number): string {
-  if (hits <= 0) return '#3B82F6';
-  if (hits === 1) return '#EF4444';
-  return '#B91C1C';
-}
-
-export function getStreakMeta(days: number): {
-  tier: string;
-  tierNumber: number;
-  pipsFilled: number;
-  nextMilestone: number;
-} {
-  const tierNumber = Math.floor(days / 21) + 1;
-  const pipsFilled = Math.min(4, tierNumber);
-  const nextMilestone = tierNumber * 21;
-  return {
-    tier: `Tier ${tierNumber}`,
-    tierNumber,
-    pipsFilled,
-    nextMilestone,
-  };
-}
-
 export interface StreakTierVisual {
   index: number;
   id: 'spark' | 'ember' | 'blaze' | 'inferno';
@@ -737,21 +646,47 @@ export interface WeeklyFlameStats {
   progressToNextPct: number;
 }
 
-export function getWeeklyFlameStats(user: UserTelemetry, anchorDate = new Date()): WeeklyFlameStats {
+export function getWeeklyFlameStats(
+  user: UserTelemetry,
+  anchorDate: Date | string = new Date()
+): WeeklyFlameStats {
+  let anchor: Date;
+  if (typeof anchorDate === 'string') {
+    anchor = parseIsoDateLocal(anchorDate);
+  } else {
+    anchor = anchorDate;
+  }
   const gymSet = new Set(user.gymDays);
   let weeklySessions = 0;
   for (let i = 0; i < 7; i++) {
     const d = new Date(
-      anchorDate.getFullYear(),
-      anchorDate.getMonth(),
-      anchorDate.getDate() - i
+      anchor.getFullYear(),
+      anchor.getMonth(),
+      anchor.getDate() - i
     );
     if (gymSet.has(toDateKey(d))) {
       weeklySessions += 1;
     }
   }
 
-  const muscleHits = Object.values(user.muscles).reduce((sum, m) => sum + m.hits, 0);
+  // Prefer backend-counted unique muscle hits (legs counted once).
+  // Fallback sums UI muscles but avoids double-counting a lone legs session
+  // by counting quads+hamstrings as a single group when neither has direct hits
+  // beyond the shared legs stimulus.
+  let muscleHits: number;
+  if (typeof user.uniqueMuscleHits === 'number') {
+    muscleHits = user.uniqueMuscleHits;
+  } else {
+    const m = user.muscles;
+    const base =
+      m.chest.hits + m.shoulders.hits + m.triceps.hits + m.biceps.hits + m.back.hits + m.core.hits;
+    const quads = m.quads.hits;
+    const hams = m.hamstrings.hits;
+    // When quads and hams are equal and non-zero, they most likely come from
+    // the same legs-only stimulus counted twice; count it once.
+    const legsDoubleCount = quads > 0 && quads === hams ? quads : 0;
+    muscleHits = base + quads + hams - legsDoubleCount;
+  }
   const score = Number((user.volumeTons + muscleHits * 0.6 + weeklySessions * 0.8).toFixed(1));
 
   let tier = FLAME_TIERS[0];
@@ -787,75 +722,4 @@ export function getLaggingMuscles(user: UserTelemetry): string {
   const cold = Object.values(user.muscles).filter((m) => m.hits === 0);
   if (cold.length === 0) return 'None';
   return cold.map((m) => m.name).join(', ');
-}
-
-export function getCoachBullets(
-  user: UserTelemetry,
-  otherUser: UserTelemetry,
-  isCompare: boolean
-): string[] {
-  const lagging = Object.values(user.muscles).filter((m) => m.hits === 0);
-  const peak = Object.values(user.muscles).sort((a, b) => b.hits - a.hits)[0];
-  const benchPts = user.progression.bench_press?.session ?? user.progression.bench?.session ?? [];
-  const benchDelta =
-    benchPts.length >= 2
-      ? Number((benchPts[benchPts.length - 1].w - benchPts[0].w).toFixed(1))
-      : 0;
-  const latestBench = benchPts[benchPts.length - 1];
-  const proteinRem = Math.max(0, user.proteinTarget - user.proteinHit);
-  const streakMeta = getStreakMeta(user.streakDays);
-
-  if (isCompare) {
-    const volLeader = user.volumeTons >= otherUser.volumeTons ? user.label : otherUser.label;
-    const volDiff = Math.abs(user.volumeTons - otherUser.volumeTons).toFixed(1);
-    const streakLeader = user.streakDays >= otherUser.streakDays ? user.label : otherUser.label;
-    return [
-      `${volLeader} leads total weekly volume by +${volDiff}t (${Math.max(user.volumeTons, otherUser.volumeTons).toFixed(1)}t).`,
-      `${streakLeader} holds the longest active streak at ${Math.max(user.streakDays, otherUser.streakDays)} days (${getStreakMeta(Math.max(user.streakDays, otherUser.streakDays)).tier}).`,
-      `Lagging (0x) focus: ${user.label} → ${getLaggingMuscles(user)} · ${otherUser.label} → ${getLaggingMuscles(otherUser)}.`,
-    ];
-  }
-
-  const bullets: string[] = [];
-
-  if (lagging.length > 0) {
-    const firstCold = lagging[0];
-    const hint =
-      firstCold.name === 'Triceps'
-        ? 'add 4 sets of pushdowns to balance pressing.'
-        : firstCold.name === 'Hamstrings'
-          ? 'schedule RDLs or leg curls.'
-          : `schedule targeted ${firstCold.name.toLowerCase()} work to clear 0x status.`;
-    bullets.push(`${firstCold.name} at 0x stimulus (${firstCold.last})—${hint}`);
-  } else {
-    bullets.push(`All tracked muscle groups stimulated this cycle; ${peak.name} leads at ${peak.hits}x.`);
-  }
-
-  if (user.id === 'userA' && latestBench) {
-    bullets.push(
-      `Bench Press up +${benchDelta} kg across ${benchPts.length} sessions; ready for ${(latestBench.w + 2.5).toFixed(1).replace(/\.0$/, '')} kg.`
-    );
-  } else {
-    bullets.push(
-      `${user.streakDays}-day streak unlocked ${streakMeta.tier} flame; ${peak.name.toLowerCase()} volume leads (${peak.hits}x).`
-    );
-  }
-
-  if (proteinRem > 0) {
-    if (user.id === 'userB') {
-      bullets.push(
-        `Calories dialed (${user.calorieHit.toLocaleString()} / ${user.calorieTarget.toLocaleString()} kcal); add ${proteinRem}g lean protein.`
-      );
-    } else {
-      bullets.push(
-        `Protein is ${proteinRem}g shy of target (${user.proteinHit}g / ${user.proteinTarget}g).`
-      );
-    }
-  } else {
-    bullets.push(
-      `Daily protein target hit (${user.proteinHit}g / ${user.proteinTarget}g) with ${user.calorieHit.toLocaleString()} kcal logged.`
-    );
-  }
-
-  return bullets;
 }

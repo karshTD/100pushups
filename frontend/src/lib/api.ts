@@ -6,6 +6,15 @@ export interface BackendUser {
   daily_protein_target_g: number;
   daily_carbs_target_g?: number;
   daily_fat_target_g?: number;
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  age?: number | null;
+  body_fat_pct?: number | null;
+  training_goal?: string | null;
+  routine_name?: string | null;
+  days_per_week?: number | null;
+  weekly_schedule?: Record<string, string> | null;
+  notes?: string | null;
   created_at: string;
 }
 
@@ -17,6 +26,15 @@ export interface CreateUserPayload {
   daily_protein_target_g: number;
   daily_carbs_target_g?: number;
   daily_fat_target_g?: number;
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  age?: number | null;
+  body_fat_pct?: number | null;
+  training_goal?: string | null;
+  routine_name?: string | null;
+  days_per_week?: number | null;
+  weekly_schedule?: Record<string, string> | null;
+  notes?: string | null;
 }
 
 export interface UpdateUserPayload {
@@ -26,6 +44,15 @@ export interface UpdateUserPayload {
   daily_protein_target_g?: number;
   daily_carbs_target_g?: number;
   daily_fat_target_g?: number;
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  age?: number | null;
+  body_fat_pct?: number | null;
+  training_goal?: string | null;
+  routine_name?: string | null;
+  days_per_week?: number | null;
+  weekly_schedule?: Record<string, string> | null;
+  notes?: string | null;
 }
 
 export interface NutritionSummary {
@@ -168,6 +195,7 @@ export interface LogMealPayload {
   food_id: string;
   quantity: number;
   logged_date?: string;
+  unit?: string;
 }
 
 export interface LoggedMealResponse {
@@ -198,6 +226,7 @@ export interface WorkoutSetInput {
   muscle_group: string;
   weight_kg: number;
   reps: number;
+  is_bodyweight?: boolean;
 }
 
 export interface LogWorkoutPayload {
@@ -224,6 +253,7 @@ export interface WorkoutSetRecord {
   muscle_group: string;
   weight_kg: number;
   reps: number;
+  is_bodyweight?: number | boolean;
   logged_at: string;
   session_number: number;
   session_date: string;

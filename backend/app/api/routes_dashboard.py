@@ -22,6 +22,15 @@ class UserCreateRequest(BaseModel):
     daily_protein_target_g: float
     daily_carbs_target_g: float = 240.0
     daily_fat_target_g: float = 65.0
+    weight_kg: float | None = None
+    height_cm: float | None = None
+    age: int | None = None
+    body_fat_pct: float | None = None
+    training_goal: str | None = None
+    routine_name: str | None = None
+    days_per_week: int | None = None
+    weekly_schedule: dict[str, Any] | None = None
+    notes: str | None = None
 
 
 class UserUpdateRequest(BaseModel):
@@ -31,6 +40,15 @@ class UserUpdateRequest(BaseModel):
     daily_protein_target_g: float | None = None
     daily_carbs_target_g: float | None = None
     daily_fat_target_g: float | None = None
+    weight_kg: float | None = None
+    height_cm: float | None = None
+    age: int | None = None
+    body_fat_pct: float | None = None
+    training_goal: str | None = None
+    routine_name: str | None = None
+    days_per_week: int | None = None
+    weekly_schedule: dict[str, Any] | None = None
+    notes: str | None = None
 
 
 class SummaryRequest(BaseModel):
@@ -56,11 +74,32 @@ def create_user_endpoint(payload: UserCreateRequest) -> dict[str, Any]:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="user_id, display_name, and body_model_type must be non-empty.",
         )
-    if payload.daily_calorie_target < 0 or payload.daily_protein_target_g < 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="daily_calorie_target and daily_protein_target_g must be non-negative.",
-        )
+    for field_name, val in (
+        ("daily_calorie_target", payload.daily_calorie_target),
+        ("daily_protein_target_g", payload.daily_protein_target_g),
+        ("daily_carbs_target_g", payload.daily_carbs_target_g),
+        ("daily_fat_target_g", payload.daily_fat_target_g),
+    ):
+        if val is None or (isinstance(val, bool)) or val < 0:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field_name} must be non-negative.",
+            )
+    for field_name, val, minimum in (
+        ("weight_kg", payload.weight_kg, 0),
+        ("height_cm", payload.height_cm, 0),
+        ("body_fat_pct", payload.body_fat_pct, 0),
+    ):
+        if val is not None and (isinstance(val, bool) or val < minimum):
+            raise HTTPException(status_code=422, detail=f"{field_name} must be non-negative.")
+    if payload.age is not None and (isinstance(payload.age, bool) or payload.age < 0):
+        raise HTTPException(status_code=422, detail="age must be non-negative.")
+    if payload.days_per_week is not None and (
+        isinstance(payload.days_per_week, bool)
+        or payload.days_per_week < 0
+        or payload.days_per_week > 7
+    ):
+        raise HTTPException(status_code=422, detail="days_per_week must be between 0 and 7.")
 
     if get_user(cleaned_user_id) is not None:
         raise HTTPException(
@@ -77,6 +116,15 @@ def create_user_endpoint(payload: UserCreateRequest) -> dict[str, Any]:
             daily_protein_target_g=payload.daily_protein_target_g,
             daily_carbs_target_g=payload.daily_carbs_target_g,
             daily_fat_target_g=payload.daily_fat_target_g,
+            weight_kg=payload.weight_kg,
+            height_cm=payload.height_cm,
+            age=payload.age,
+            body_fat_pct=payload.body_fat_pct,
+            training_goal=payload.training_goal,
+            routine_name=payload.routine_name,
+            days_per_week=payload.days_per_week,
+            weekly_schedule=payload.weekly_schedule,
+            notes=payload.notes,
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(
@@ -107,11 +155,26 @@ def update_user_endpoint(user_id: str, payload: UserUpdateRequest) -> dict[str, 
         ("daily_carbs_target_g", payload.daily_carbs_target_g),
         ("daily_fat_target_g", payload.daily_fat_target_g),
     ):
-        if val is not None and val < 0:
+        if val is not None and (isinstance(val, bool) or val < 0):
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=422,
                 detail=f"{field_name} must be non-negative.",
             )
+    for field_name, val in (
+        ("weight_kg", payload.weight_kg),
+        ("height_cm", payload.height_cm),
+        ("body_fat_pct", payload.body_fat_pct),
+    ):
+        if val is not None and (isinstance(val, bool) or val < 0):
+            raise HTTPException(status_code=422, detail=f"{field_name} must be non-negative.")
+    if payload.age is not None and (isinstance(payload.age, bool) or payload.age < 0):
+        raise HTTPException(status_code=422, detail="age must be non-negative.")
+    if payload.days_per_week is not None and (
+        isinstance(payload.days_per_week, bool)
+        or payload.days_per_week < 0
+        or payload.days_per_week > 7
+    ):
+        raise HTTPException(status_code=422, detail="days_per_week must be between 0 and 7.")
 
     updated = update_user(
         user_id,
@@ -121,6 +184,15 @@ def update_user_endpoint(user_id: str, payload: UserUpdateRequest) -> dict[str, 
         daily_protein_target_g=payload.daily_protein_target_g,
         daily_carbs_target_g=payload.daily_carbs_target_g,
         daily_fat_target_g=payload.daily_fat_target_g,
+        weight_kg=payload.weight_kg,
+        height_cm=payload.height_cm,
+        age=payload.age,
+        body_fat_pct=payload.body_fat_pct,
+        training_goal=payload.training_goal,
+        routine_name=payload.routine_name,
+        days_per_week=payload.days_per_week,
+        weekly_schedule=payload.weekly_schedule,
+        notes=payload.notes,
     )
     assert updated is not None
     return updated
@@ -131,7 +203,7 @@ def get_dashboard_endpoint(
     user_id: str,
     date_param: str | None = Query(default=None, alias="date"),
     target_date: str | None = Query(default=None),
-    days_window: int = Query(default=7, ge=1),
+    days_window: int = Query(default=7, ge=1, le=365),
 ) -> dict[str, Any]:
     """Return deterministic nutrition, heatmap, streak, and progression telemetry."""
     if get_user(user_id) is None:
@@ -147,7 +219,15 @@ def get_dashboard_endpoint(
             days_window=days_window,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        msg = str(exc)
+        if (
+            "days_window" in msg
+            or "before 1970" in msg
+            or "not supported" in msg
+            or "out of range" in msg
+        ):
+            raise HTTPException(status_code=422, detail=msg) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
 
 
 @router.get("/compare")
@@ -176,7 +256,10 @@ def compare_users_endpoint(
             target_date=resolved_date,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        msg = str(exc)
+        if "before 1970" in msg or "not supported" in msg:
+            raise HTTPException(status_code=422, detail=msg) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
 
 
 @router.post("/summary/{user_id}")
@@ -203,6 +286,9 @@ def generate_summary_endpoint(
     try:
         analytics = get_user_analytics(user_id=user_id, target_date=resolved_date)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        msg = str(exc)
+        if "before 1970" in msg or "not supported" in msg or "days_window" in msg:
+            raise HTTPException(status_code=422, detail=msg) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
 
     return generate_coach_summary(analytics)

@@ -31,6 +31,12 @@ def resolve_and_validate_date(
             detail=f"Invalid date '{cleaned}'. Expected YYYY-MM-DD.",
         ) from exc
 
+    if cleaned < "1970-01-01":
+        raise HTTPException(
+            status_code=422,
+            detail="Dates before 1970-01-01 are not supported.",
+        )
+
     if parsed > date.today():
         raise HTTPException(
             status_code=422,

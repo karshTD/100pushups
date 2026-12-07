@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { shiftIsoDate } from '../data/telemetry';
 import {
+  getMeals,
   parseMealText,
   registerCustomFood,
   searchFoods,
@@ -21,9 +22,10 @@ interface LogMealModalProps {
   todayDate: string;
   userA: UserTelemetry;
   userB: UserTelemetry;
+  backendUserIds: Record<UserId, string>;
   onLogMeal: (
     userId: UserId,
-    payload: { food_id: string; quantity: number; logged_date: string }
+    payload: { food_id: string; quantity: number; logged_date: string; unit?: string }
   ) => Promise<LoggedMealResponse>;
   onDeleteMeal: (userId: UserId, mealId: string) => Promise<void>;
 }
@@ -38,6 +40,7 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   todayDate,
   userA,
   userB,
+  backendUserIds,
   onLogMeal,
   onDeleteMeal,
 }) => {
@@ -69,8 +72,15 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   const [lastAdded, setLastAdded] = useState<LoggedMealResponse | null>(null);
   const [error, setError] = useState('');
 
+  const [dateMeals, setDateMeals] = useState<LoggedMealResponse[] | null>(null);
+  const [isLoadingDateMeals, setIsLoadingDateMeals] = useState(false);
+  const openRef = useRef(false);
+
   useEffect(() => {
-    if (open) {
+    if (open && !openRef.current) {
+      // Initialize once per open; background selectedDate changes must not
+      // wipe in-progress AI candidates or the chosen loggedDate.
+      openRef.current = true;
       setTargetUser(profile === 'userB' ? 'userB' : 'userA');
       setLoggedDate(selectedDate || todayDate);
       setError('');
@@ -79,7 +89,39 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
       setParseMessage('');
       setCustomFormOpen(false);
     }
-  }, [open, profile, selectedDate, todayDate]);
+    if (!open) {
+      openRef.current = false;
+    }
+    // Intentionally omit selectedDate: changing the global date while the
+    // modal is open must not reset the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, profile]);
+
+  // Fetch meals scoped to loggedDate (not the parent selectedDate) so totals
+  // and the list always describe the date actually being logged to.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const backendId = backendUserIds[targetUser];
+    if (!backendId) {
+      setDateMeals(null);
+      return;
+    }
+    setIsLoadingDateMeals(true);
+    getMeals(backendId, { targetDate: loggedDate })
+      .then((meals) => {
+        if (!cancelled) setDateMeals(meals);
+      })
+      .catch(() => {
+        if (!cancelled) setDateMeals(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDateMeals(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, targetUser, loggedDate, backendUserIds]);
 
   useEffect(() => {
     if (!open) return;
@@ -178,9 +220,17 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
         food_id: candidate.food_id,
         quantity: candidate.quantity > 0 ? candidate.quantity : candidate.base_amount ?? 1,
         logged_date: loggedDate,
+        unit: candidate.unit,
       });
       setLastAdded(logged);
       setParsedItems((prev) => prev.filter((item) => item !== candidate));
+      // Refresh date-scoped meals after a successful log.
+      try {
+        const refreshed = await getMeals(backendUserIds[targetUser], { targetDate: loggedDate });
+        setDateMeals(refreshed);
+      } catch {
+        // Non-fatal: the meal was logged; list refresh can retry on next open.
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to log meal item.');
     } finally {
@@ -191,8 +241,10 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   const handleRegisterCustom = async () => {
     const name = customName.trim();
     const baseAmount = Number(customBaseAmount);
-    const calories = Number(customCalories);
-    const protein = Number(customProtein);
+    const caloriesRaw = customCalories.trim();
+    const proteinRaw = customProtein.trim();
+    const calories = Number(caloriesRaw);
+    const protein = Number(proteinRaw);
     const carbs = Number(customCarbs || '0');
     const fat = Number(customFat || '0');
 
@@ -202,6 +254,10 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
     }
     if (!Number.isFinite(baseAmount) || baseAmount <= 0) {
       setError('Base amount must be greater than 0.');
+      return;
+    }
+    if (caloriesRaw === '' || proteinRaw === '') {
+      setError('Calories and protein are required. Enter 0 only for zero-calorie items.');
       return;
     }
     if (!Number.isFinite(calories) || calories < 0 || !Number.isFinite(protein) || protein < 0) {
@@ -255,12 +311,19 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
         food_id: selectedFood.food_id,
         quantity: qty,
         logged_date: loggedDate,
+        unit: selectedFood.base_unit,
       });
       setLastAdded(logged);
       setSelectedFood(null);
       setMealQuery('');
       setSearchResults([]);
       setParsedItems([]);
+      try {
+        const refreshed = await getMeals(backendUserIds[targetUser], { targetDate: loggedDate });
+        setDateMeals(refreshed);
+      } catch {
+        // Non-fatal refresh after a successful log.
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to log meal right now.');
     } finally {
@@ -666,82 +729,125 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
           </div>
         )}
 
-        {/* Selected Date Totals */}
+        {/* Logged-date scoped totals (driven by loggedDate, not the parent selectedDate) */}
         <div className="flex flex-col gap-2">
           <span className="text-[13px] font-medium text-[var(--text-secondary)] px-1">
-            {selectedDate === todayDate ? "Today's totals" : `Totals on ${selectedDate}`} ({activeUser.label})
+            {loggedDate === todayDate ? "Today's totals" : `Totals on ${loggedDate}`} ({activeUser.label})
+            {isLoadingDateMeals ? ' · loading…' : ''}
           </span>
-          <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden divide-y divide-[var(--separator)]">
-            <div className="min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-4">
-              <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-primary)]">
-                <span className="w-2 h-2 rounded-full bg-[var(--c-protein)]" aria-hidden="true" />
-                Protein
-              </span>
-              <span className="text-[15px] font-medium tabular-nums text-right">
-                <span className="text-[var(--c-protein)]">{activeUser.proteinHit}</span>
-                <span className="text-[12px] font-normal text-[var(--text-secondary)] ml-0.5">g</span>{' '}
-                <span className="text-[13px] font-normal text-[var(--text-secondary)]">
-                  / {activeUser.proteinTarget}
-                  <span className="text-[12px] ml-0.5">g</span>
-                </span>
-              </span>
-            </div>
-            <div className="min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-4">
-              <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-primary)]">
-                <span className="w-2 h-2 rounded-full bg-[var(--c-calories)]" aria-hidden="true" />
-                Calories
-              </span>
-              <span className="text-[15px] font-medium tabular-nums text-right">
-                <span className="text-[var(--c-calories)]">
-                  {activeUser.calorieHit.toLocaleString()}
-                </span>{' '}
-                <span className="text-[13px] font-normal text-[var(--text-secondary)]">
-                  / {activeUser.calorieTarget.toLocaleString()}
-                  <span className="text-[12px] ml-0.5">kcal</span>
-                </span>
-              </span>
-            </div>
-          </div>
+          {(() => {
+            const mealsForTotals = dateMeals
+              ? dateMeals
+              : loggedDate === selectedDate
+                ? activeUser.meals.map((m) => ({
+                    log_id: m.id,
+                    protein_g: m.protein,
+                    calories: m.calories,
+                    carbs_g: m.carbs,
+                    fat_g: m.fat,
+                  }))
+                : [];
+            const totalProtein = mealsForTotals.reduce((s, m) => s + Number(m.protein_g || 0), 0);
+            const totalCalories = mealsForTotals.reduce((s, m) => s + Number(m.calories || 0), 0);
+            return (
+              <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden divide-y divide-[var(--separator)]">
+                <div className="min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-4">
+                  <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-primary)]">
+                    <span className="w-2 h-2 rounded-full bg-[var(--c-protein)]" aria-hidden="true" />
+                    Protein
+                  </span>
+                  <span className="text-[15px] font-medium tabular-nums text-right">
+                    <span className="text-[var(--c-protein)]">{Number(totalProtein.toFixed(1))}</span>
+                    <span className="text-[12px] font-normal text-[var(--text-secondary)] ml-0.5">g</span>{' '}
+                    <span className="text-[13px] font-normal text-[var(--text-secondary)]">
+                      / {activeUser.proteinTarget}
+                      <span className="text-[12px] ml-0.5">g</span>
+                    </span>
+                  </span>
+                </div>
+                <div className="min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-4">
+                  <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-primary)]">
+                    <span className="w-2 h-2 rounded-full bg-[var(--c-calories)]" aria-hidden="true" />
+                    Calories
+                  </span>
+                  <span className="text-[15px] font-medium tabular-nums text-right">
+                    <span className="text-[var(--c-calories)]">
+                      {Math.round(totalCalories).toLocaleString()}
+                    </span>{' '}
+                    <span className="text-[13px] font-normal text-[var(--text-secondary)]">
+                      / {activeUser.calorieTarget.toLocaleString()}
+                      <span className="text-[12px] ml-0.5">kcal</span>
+                    </span>
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
-        {/* Meals Logged in Session */}
-        {activeUser.meals.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <span className="text-[13px] font-medium text-[var(--text-secondary)] px-1">
-              Logged meals
-            </span>
-            <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden divide-y divide-[var(--separator)]">
-              {activeUser.meals.map((meal) => (
-                <div
-                  key={meal.id}
-                  className="min-h-[52px] pl-4 pr-2 py-2 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[15px] text-[var(--text-primary)] truncate">
-                      {meal.name}
-                    </div>
-                    <div className="text-[13px] text-[var(--text-secondary)] tabular-nums">
-                      <span className="font-medium text-[var(--c-protein)]">{meal.protein}g P</span>{' '}
-                      ·{' '}
-                      <span className="font-medium text-[var(--c-calories)]">
-                        {meal.calories} kcal
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void onDeleteMeal(targetUser, meal.id)}
-                    aria-label={`Remove ${meal.name}`}
-                    className="pressable min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-[12px] text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer shrink-0"
+        {/* Meals logged on loggedDate */}
+        {(() => {
+          const listMeals = dateMeals
+            ? dateMeals.map((m) => ({
+                id: m.log_id,
+                name: `${m.name} (${m.quantity} ${m.base_unit})`,
+                protein: Number(m.protein_g.toFixed(1)),
+                calories: Math.round(m.calories),
+              }))
+            : loggedDate === selectedDate
+              ? activeUser.meals
+              : [];
+          if (listMeals.length === 0) return null;
+          return (
+            <div className="flex flex-col gap-2">
+              <span className="text-[13px] font-medium text-[var(--text-secondary)] px-1">
+                Logged meals on {loggedDate} ({listMeals.length})
+              </span>
+              <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden divide-y divide-[var(--separator)]">
+                {listMeals.map((meal) => (
+                  <div
+                    key={meal.id}
+                    className="min-h-[52px] pl-4 pr-2 py-2 flex items-center justify-between gap-3"
                   >
-                    <Trash2 className="w-4 h-4" strokeWidth={1.8} />
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0">
+                      <div className="text-[15px] text-[var(--text-primary)] truncate">
+                        {meal.name}
+                      </div>
+                      <div className="text-[13px] text-[var(--text-secondary)] tabular-nums">
+                        <span className="font-medium text-[var(--c-protein)]">{meal.protein}g P</span>{' '}
+                        ·{' '}
+                        <span className="font-medium text-[var(--c-calories)]">
+                          {meal.calories} kcal
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void (async () => {
+                          await onDeleteMeal(targetUser, meal.id);
+                          try {
+                            const refreshed = await getMeals(backendUserIds[targetUser], {
+                              targetDate: loggedDate,
+                            });
+                            setDateMeals(refreshed);
+                          } catch {
+                            // Non-fatal refresh.
+                          }
+                        })()
+                      }
+                      aria-label={`Remove ${meal.name}`}
+                      className="pressable min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-[12px] text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" strokeWidth={1.8} />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Primary Submit Action */}
         <button

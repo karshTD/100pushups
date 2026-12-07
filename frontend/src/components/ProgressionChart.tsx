@@ -179,6 +179,8 @@ const ProgressionCardFace: React.FC<ProgressionCardFaceProps> = ({
             ariaLabel="Chart time granularity"
             size="compact"
             value={activeGranularity}
+            disabled={!isVisible}
+            tabbable={isVisible}
             onChange={(g) => {
               setHoverIdx(null);
               onGranularityChange(g);
@@ -196,6 +198,8 @@ const ProgressionCardFace: React.FC<ProgressionCardFaceProps> = ({
             ariaLabel="Select exercise"
             size="compact"
             value={activeExercise}
+            disabled={!isVisible}
+            tabbable={isVisible}
             onChange={(ex) => {
               setHoverIdx(null);
               onExerciseChange(ex);
@@ -210,6 +214,8 @@ const ProgressionCardFace: React.FC<ProgressionCardFaceProps> = ({
             <select
               aria-label="More logged exercises"
               value={activeExercise}
+              tabIndex={isVisible ? 0 : -1}
+              disabled={!isVisible}
               onChange={(e) => {
                 setHoverIdx(null);
                 onExerciseChange(e.target.value);

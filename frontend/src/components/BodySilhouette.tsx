@@ -13,6 +13,7 @@ interface BodySilhouetteProps {
   onAnatomyViewChange: (view: AnatomyView) => void;
   userA: UserTelemetry;
   userB: UserTelemetry;
+  selectedDate: string;
   onSelectMuscle: (userId: UserId, muscle: MuscleId) => void;
   onOpenWorkoutModal: () => void;
   onToggleGymDay: (userId: UserId, dateKey: string) => void;
@@ -338,6 +339,7 @@ export const BodySilhouette: React.FC<BodySilhouetteProps> = ({
   onAnatomyViewChange,
   userA,
   userB,
+  selectedDate,
   onSelectMuscle,
   onOpenWorkoutModal,
   onToggleGymDay,
@@ -362,8 +364,8 @@ export const BodySilhouette: React.FC<BodySilhouetteProps> = ({
         ? userB
         : userA
       : activeUser;
-  const flameStatsA = getWeeklyFlameStats(userA);
-  const flameStatsB = getWeeklyFlameStats(userB);
+  const flameStatsA = getWeeklyFlameStats(userA, selectedDate);
+  const flameStatsB = getWeeklyFlameStats(userB, selectedDate);
   const activeFlameStats =
     profile === 'compare'
       ? flameTargetUser.id === userB.id

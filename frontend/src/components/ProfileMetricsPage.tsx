@@ -112,23 +112,55 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
   const [newExMuscle, setNewExMuscle] = useState<MuscleId>('chest');
   const [newExBodyweight, setNewExBodyweight] = useState(false);
 
+  // Reset the editable form only when switching athletes or when the backend
+  // profile itself changes (initial load, external edit). Dashboard telemetry
+  // refreshes change protein/streak/volume but leave profile fields untouched,
+  // so they must not wipe in-progress edits or hide the "Saved" confirmation.
+  const lastActiveUserIdRef = React.useRef<UserId>(activeUserId);
+  const profileSignature = JSON.stringify({
+    w: user.metrics.weightKg,
+    h: user.metrics.heightCm,
+    a: user.metrics.age,
+    bf: user.metrics.bodyFatPct,
+    bt: user.metrics.bodyType,
+    g: user.metrics.goal,
+    p: user.proteinTarget,
+    c: user.calorieTarget,
+    cb: user.carbsTarget,
+    f: user.fatTarget,
+    r: user.metrics.routineName,
+    d: user.metrics.daysPerWeek,
+    ws: user.metrics.weeklySchedule,
+    n: user.metrics.notes,
+  });
+  const lastProfileSigRef = React.useRef<string>(profileSignature);
   useEffect(() => {
-    setWeightKg(String(user.metrics.weightKg));
-    setHeightCm(String(user.metrics.heightCm));
-    setAge(user.metrics.age);
-    setBodyFatPct(String(user.metrics.bodyFatPct));
-    setBodyType(user.metrics.bodyType);
-    setGoal(user.metrics.goal);
-    setProteinTarget(String(user.proteinTarget));
-    setCalorieTarget(String(user.calorieTarget));
-    setCarbsTarget(String(user.carbsTarget));
-    setFatTarget(String(user.fatTarget));
-    setRoutineName(user.metrics.routineName);
-    setDaysPerWeek(user.metrics.daysPerWeek);
-    setWeeklySchedule({ ...user.metrics.weeklySchedule });
-    setNotes(user.metrics.notes);
-    setSavedNotice(false);
-  }, [activeUserId, user]);
+    const switched = lastActiveUserIdRef.current !== activeUserId;
+    const profileChanged = lastProfileSigRef.current !== profileSignature;
+    if (switched || profileChanged) {
+      lastActiveUserIdRef.current = activeUserId;
+      lastProfileSigRef.current = profileSignature;
+      setWeightKg(String(user.metrics.weightKg));
+      setHeightCm(String(user.metrics.heightCm));
+      setAge(user.metrics.age);
+      setBodyFatPct(String(user.metrics.bodyFatPct));
+      setBodyType(user.metrics.bodyType);
+      setGoal(user.metrics.goal);
+      setProteinTarget(String(user.proteinTarget));
+      setCalorieTarget(String(user.calorieTarget));
+      setCarbsTarget(String(user.carbsTarget));
+      setFatTarget(String(user.fatTarget));
+      setRoutineName(user.metrics.routineName);
+      setDaysPerWeek(user.metrics.daysPerWeek);
+      setWeeklySchedule({ ...user.metrics.weeklySchedule });
+      setNotes(user.metrics.notes);
+      if (switched) {
+        setSavedNotice(false);
+      }
+    }
+    // Depend on the serialized profile + active user only; telemetry changes are ignored.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeUserId, profileSignature]);
 
   const wNum = Number(weightKg);
   const hNum = Number(heightCm);

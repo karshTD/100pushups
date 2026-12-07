@@ -93,6 +93,7 @@ export interface UserTelemetry {
   pointsToNextTier?: number;
   gymDays: string[];
   volumeTons: number;
+  uniqueMuscleHits?: number;
   proteinHit: number;
   proteinTarget: number;
   calorieHit: number;

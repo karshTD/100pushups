@@ -11,7 +11,11 @@ from app.db.repositories import (
     get_workout_sets_by_date_range,
 )
 from app.services.food_engine import format_meal_log_row
+from app.services.macro_utils import fallback_macro_g
 from app.services.workout_engine import get_session_history
+
+MIN_API_DATE = "1970-01-01"
+MAX_DAYS_WINDOW = 365
 
 CORE_MUSCLE_GROUPS: tuple[str, ...] = (
     "chest",
@@ -35,14 +39,7 @@ def _classify_heatmap_hits(hits: int) -> dict[str, Any]:
 
 
 def _row_macro_g(row: dict[str, Any], computed_key: str, per_base_key: str) -> float:
-    computed = float(row.get(computed_key) or 0.0)
-    if computed > 0:
-        return computed
-    per_base = row.get(per_base_key)
-    base_amount = float(row.get("base_amount") or 0.0)
-    if per_base is not None and float(per_base) > 0 and base_amount > 0:
-        return float(per_base) * (float(row["quantity"]) / base_amount)
-    return 0.0
+    return fallback_macro_g(row, computed_key, per_base_key)
 
 
 def _build_nutrition_summary(
@@ -63,8 +60,10 @@ def _build_nutrition_summary(
 
     target_calories = float(user["daily_calorie_target"])
     target_protein_g = float(user["daily_protein_target_g"])
-    target_carbs_g = float(user.get("daily_carbs_target_g") or 240.0)
-    target_fat_g = float(user.get("daily_fat_target_g") or 65.0)
+    raw_carbs = user.get("daily_carbs_target_g")
+    raw_fat = user.get("daily_fat_target_g")
+    target_carbs_g = float(raw_carbs) if raw_carbs is not None else 240.0
+    target_fat_g = float(raw_fat) if raw_fat is not None else 65.0
 
     remaining_calories = round(max(0.0, target_calories - consumed_calories), 2)
     remaining_protein_g = round(max(0.0, target_protein_g - consumed_protein_g), 2)
@@ -233,16 +232,25 @@ def get_user_analytics(
     if user is None:
         raise ValueError(f"User '{user_id}' not found.")
 
-    if isinstance(days_window, bool) or not isinstance(days_window, int) or days_window < 1:
+    if isinstance(days_window, bool) or not isinstance(days_window, int):
         raise ValueError("days_window must be an integer >= 1.")
+    if days_window < 1 or days_window > MAX_DAYS_WINDOW:
+        raise ValueError(f"days_window must be an integer between 1 and {MAX_DAYS_WINDOW}.")
 
     resolved_target_date = (
         date.today().isoformat() if target_date is None else str(target_date).strip()
     )
+    if resolved_target_date < MIN_API_DATE:
+        raise ValueError(f"Dates before {MIN_API_DATE} are not supported.")
     target_dt = date.fromisoformat(resolved_target_date)
     if target_dt > date.today():
         raise ValueError(f"Future target_date '{resolved_target_date}' is not allowed.")
-    window_start_date = (target_dt - timedelta(days=days_window - 1)).isoformat()
+    try:
+        window_start_date = (target_dt - timedelta(days=days_window - 1)).isoformat()
+    except OverflowError as exc:
+        raise ValueError(f"days_window {days_window} is out of range for {resolved_target_date}.") from exc
+    if window_start_date < MIN_API_DATE:
+        raise ValueError(f"Dates before {MIN_API_DATE} are not supported.")
 
     day_food_logs = get_food_logs_by_date_range(
         user_id,
@@ -305,6 +313,8 @@ def compare_users(
     resolved_target_date = (
         date.today().isoformat() if target_date is None else str(target_date).strip()
     )
+    if resolved_target_date < MIN_API_DATE:
+        raise ValueError(f"Dates before {MIN_API_DATE} are not supported.")
     if date.fromisoformat(resolved_target_date) > date.today():
         raise ValueError(f"Future target_date '{resolved_target_date}' is not allowed.")
 

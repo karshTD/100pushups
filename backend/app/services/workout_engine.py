@@ -7,12 +7,22 @@ from typing import Any
 
 from app.config import DB_PATH
 from app.db.repositories import (
-    create_workout_session,
-    get_next_session_number,
+    create_workout_session_with_sets,
     get_user,
     get_workout_sets_by_date_range,
-    insert_workout_set,
 )
+
+MIN_API_DATE = "1970-01-01"
+
+
+def _coerce_is_bodyweight(raw: Any) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return bool(raw)
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("1", "true", "yes", "y", "bodyweight", "bw")
+    return False
 
 
 def _validate_and_normalize_set(raw_set: Any, index: int) -> dict[str, Any]:
@@ -38,11 +48,17 @@ def _validate_and_normalize_set(raw_set: Any, index: int) -> dict[str, Any]:
     if isinstance(raw_reps, bool) or not isinstance(raw_reps, int) or raw_reps <= 0:
         raise ValueError(f"Set at index {index} requires an integer reps > 0.")
 
+    is_bodyweight = _coerce_is_bodyweight(raw_set.get("is_bodyweight", False))
+    # A zero load is only meaningful as an explicit bodyweight set.
+    if weight_kg == 0 and not is_bodyweight:
+        is_bodyweight = True
+
     return {
         "exercise_id": exercise_id,
         "muscle_group": muscle_group,
         "weight_kg": weight_kg,
         "reps": raw_reps,
+        "is_bodyweight": is_bodyweight,
     }
 
 
@@ -54,7 +70,8 @@ def log_workout_session(
     db_path: Path = DB_PATH,
 ) -> dict[str, Any]:
     """Append a monotonically numbered workout session and its validated sets for user_id."""
-    if get_user(user_id, db_path=db_path) is None:
+    user = get_user(user_id, db_path=db_path)
+    if user is None:
         raise ValueError(f"User '{user_id}' not found.")
 
     if not isinstance(sets, list) or not sets:
@@ -64,30 +81,36 @@ def log_workout_session(
     normalized_sets = [_validate_and_normalize_set(item, idx) for idx, item in enumerate(sets)]
 
     resolved_date = date.today().isoformat() if session_date is None else str(session_date).strip()
+    if resolved_date < MIN_API_DATE:
+        raise ValueError(f"Dates before {MIN_API_DATE} are not supported.")
     parsed_date = date.fromisoformat(resolved_date)
     if parsed_date > date.today():
         raise ValueError(f"Future session_date '{resolved_date}' is not allowed.")
 
-    _ = get_next_session_number(user_id, db_path=db_path)
-    session = create_workout_session(
+    # Resolve bodyweight loads deterministically against the user's stored body weight.
+    try:
+        user_bodyweight = float(user.get("weight_kg") or 0.0)
+    except (TypeError, ValueError):
+        user_bodyweight = 0.0
+    if user_bodyweight <= 0:
+        user_bodyweight = 0.0
+    for item in normalized_sets:
+        if item.get("is_bodyweight") and item["weight_kg"] == 0 and user_bodyweight > 0:
+            item["weight_kg"] = round(user_bodyweight, 2)
+
+    # Single atomic transaction: session + all sets commit together, else rollback.
+    session = create_workout_session_with_sets(
         user_id=user_id,
         session_date=resolved_date,
+        normalized_sets=normalized_sets,
         notes=notes,
         db_path=db_path,
     )
 
-    total_volume_kg = 0.0
-    for item in normalized_sets:
-        insert_workout_set(
-            user_id=user_id,
-            session_id=session["session_id"],
-            exercise_id=item["exercise_id"],
-            muscle_group=item["muscle_group"],
-            weight_kg=item["weight_kg"],
-            reps=item["reps"],
-            db_path=db_path,
-        )
-        total_volume_kg += item["weight_kg"] * item["reps"]
+    total_volume_kg = round(
+        sum(float(item["weight_kg"]) * int(item["reps"]) for item in normalized_sets),
+        2,
+    )
 
     return {
         "session_id": session["session_id"],
@@ -95,7 +118,7 @@ def log_workout_session(
         "session_number": session["session_number"],
         "session_date": session["session_date"],
         "sets_logged": len(normalized_sets),
-        "total_volume_kg": round(total_volume_kg, 2),
+        "total_volume_kg": total_volume_kg,
     }
 
 
@@ -110,9 +133,15 @@ def get_session_history(
         raise ValueError(f"User '{user_id}' not found.")
 
     resolved_start = "1970-01-01" if start_date is None else str(start_date).strip()
-    resolved_end = "2099-12-31" if end_date is None else str(end_date).strip()
-    date.fromisoformat(resolved_start)
-    date.fromisoformat(resolved_end)
+    resolved_end = date.today().isoformat() if end_date is None else str(end_date).strip()
+    start_dt = date.fromisoformat(resolved_start)
+    end_dt = date.fromisoformat(resolved_end)
+    if resolved_start < MIN_API_DATE or resolved_end < MIN_API_DATE:
+        raise ValueError(f"Dates before {MIN_API_DATE} are not supported.")
+    if start_dt > end_dt:
+        raise ValueError(
+            f"Invalid date range: start_date '{resolved_start}' is after end_date '{resolved_end}'."
+        )
 
     rows = get_workout_sets_by_date_range(
         user_id,

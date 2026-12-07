@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { AiCoachDrawer } from './components/AiCoachDrawer';
 import { BodySilhouette } from './components/BodySilhouette';
+import { TodayWorkoutCard } from './components/TodayWorkoutCard';
 import { LogMealModal } from './components/LogMealModal';
 import { LogWorkoutModal } from './components/LogWorkoutModal';
 import { MacroRings } from './components/MacroRings';
@@ -9,7 +10,6 @@ import { ProfileMetricsPage } from './components/ProfileMetricsPage';
 import { ProgressionChart } from './components/ProgressionChart';
 import { TopBar } from './components/TopBar';
 import {
-  computeCurrentStreak,
   INITIAL_USERS,
   MUSCLE_DEFAULT_EXERCISE,
   normalizeExerciseKey,
@@ -51,7 +51,6 @@ import type {
   UserTelemetry,
 } from './types';
 
-const STORAGE_KEY = '100pushups_telemetry_v1';
 const CUSTOM_EXERCISES_KEY = '100pushups_custom_exercises_v1';
 const THEME_STORAGE_KEY = '100pushups_theme_v1';
 
@@ -79,8 +78,15 @@ function createEmptyTelemetry(template: UserTelemetry): UserTelemetry {
   return {
     ...structuredClone(template),
     streakDays: 0,
+    streakPoints: 0,
+    streakShadeTier: 0,
+    streakTierLabel: 'spark',
+    nextTierLabel: null,
+    nextTierPoints: null,
+    pointsToNextTier: 0,
     gymDays: [],
     volumeTons: 0,
+    uniqueMuscleHits: 0,
     proteinHit: 0,
     calorieHit: 0,
     carbsHit: 0,
@@ -258,8 +264,9 @@ function buildProgressionFromBackend(
 
   const perExerciseSession: Record<string, ProgressionPoint[]> = {};
   const perExerciseWeekBuckets: Record<string, Map<string, ProgressionPoint[]>> = {};
+  const perExerciseCounter: Record<string, number> = {};
 
-  sessions.forEach((session, idx) => {
+  sessions.forEach((session) => {
     const sessionBest: Record<string, {w: number; r: number}> = {};
     for (const set of session.sets) {
       const exId = set.exercise_id;
@@ -273,9 +280,11 @@ function buildProgressionFromBackend(
       if (!perExerciseSession[exId]) {
         perExerciseSession[exId] = [];
         perExerciseWeekBuckets[exId] = new Map();
+        perExerciseCounter[exId] = 0;
       }
+      perExerciseCounter[exId] += 1;
       const pt: ProgressionPoint = {
-        l: `S${idx + 1}`,
+        l: `S${perExerciseCounter[exId]}`,
         w: best.w,
         r: best.r,
       };
@@ -365,6 +374,10 @@ function applyDashboardTelemetry(
 
   const {progression, exerciseLabels} = buildProgressionFromBackend(analytics, sessions);
   const syncedMeals = analytics.logged_meals ?? remoteMeals;
+  const uniqueMuscleHits = Object.values(analytics.muscle_heatmap ?? {}).reduce(
+    (sum, entry) => sum + (entry?.hits ?? 0),
+    0
+  );
 
   return {
     ...current,
@@ -378,6 +391,7 @@ function applyDashboardTelemetry(
     pointsToNextTier: analytics.streak.points_to_next_tier ?? 0,
     gymDays,
     volumeTons: Number((weeklyVolumeKg / 1000).toFixed(1)),
+    uniqueMuscleHits,
     proteinHit: Number(analytics.nutrition.consumed_protein_g.toFixed(1)),
     proteinTarget: analytics.nutrition.target_protein_g,
     calorieHit: Math.round(analytics.nutrition.consumed_calories),
@@ -403,6 +417,12 @@ function applyBackendProfile(
 ): UserTelemetry {
   const normalizedBodyType =
     remote.body_model_type === 'endomorph' ? 'endomorph' : 'mesomorph';
+  const weeklySchedule = remote.weekly_schedule
+    ? {
+        ...current.metrics.weeklySchedule,
+        ...remote.weekly_schedule,
+      }
+    : current.metrics.weeklySchedule;
   return {
     ...current,
     label: remote.display_name || current.label,
@@ -413,6 +433,15 @@ function applyBackendProfile(
     metrics: {
       ...current.metrics,
       bodyType: normalizedBodyType,
+      weightKg: remote.weight_kg ?? current.metrics.weightKg,
+      heightCm: remote.height_cm ?? current.metrics.heightCm,
+      age: remote.age ?? current.metrics.age,
+      bodyFatPct: remote.body_fat_pct ?? current.metrics.bodyFatPct,
+      goal: (remote.training_goal as UserMetrics['goal']) ?? current.metrics.goal,
+      routineName: remote.routine_name ?? current.metrics.routineName,
+      daysPerWeek: remote.days_per_week ?? current.metrics.daysPerWeek,
+      weeklySchedule: weeklySchedule as UserMetrics['weeklySchedule'],
+      notes: remote.notes ?? current.metrics.notes,
     },
   };
 }
@@ -426,6 +455,8 @@ export default function App() {
     userB: 'user_b',
   });
   const [usersReady, setUsersReady] = useState(false);
+  const [sessionsA, setSessionsA] = useState<WorkoutSessionRecord[]>([]);
+  const [sessionsB, setSessionsB] = useState<WorkoutSessionRecord[]>([]);
   const [customExercises, setCustomExercises] = useState<ExerciseCatalogItem[]>(() =>
     loadCustomExercises()
   );
@@ -468,6 +499,17 @@ export default function App() {
             body_model_type: INITIAL_USERS.userA.metrics.bodyType,
             daily_calorie_target: INITIAL_USERS.userA.calorieTarget,
             daily_protein_target_g: INITIAL_USERS.userA.proteinTarget,
+            daily_carbs_target_g: INITIAL_USERS.userA.carbsTarget,
+            daily_fat_target_g: INITIAL_USERS.userA.fatTarget,
+            weight_kg: INITIAL_USERS.userA.metrics.weightKg,
+            height_cm: INITIAL_USERS.userA.metrics.heightCm,
+            age: INITIAL_USERS.userA.metrics.age,
+            body_fat_pct: INITIAL_USERS.userA.metrics.bodyFatPct,
+            training_goal: INITIAL_USERS.userA.metrics.goal,
+            routine_name: INITIAL_USERS.userA.metrics.routineName,
+            days_per_week: INITIAL_USERS.userA.metrics.daysPerWeek,
+            weekly_schedule: INITIAL_USERS.userA.metrics.weeklySchedule,
+            notes: INITIAL_USERS.userA.metrics.notes,
           },
           {
             user_id: 'user_b',
@@ -475,6 +517,17 @@ export default function App() {
             body_model_type: INITIAL_USERS.userB.metrics.bodyType,
             daily_calorie_target: INITIAL_USERS.userB.calorieTarget,
             daily_protein_target_g: INITIAL_USERS.userB.proteinTarget,
+            daily_carbs_target_g: INITIAL_USERS.userB.carbsTarget,
+            daily_fat_target_g: INITIAL_USERS.userB.fatTarget,
+            weight_kg: INITIAL_USERS.userB.metrics.weightKg,
+            height_cm: INITIAL_USERS.userB.metrics.heightCm,
+            age: INITIAL_USERS.userB.metrics.age,
+            body_fat_pct: INITIAL_USERS.userB.metrics.bodyFatPct,
+            training_goal: INITIAL_USERS.userB.metrics.goal,
+            routine_name: INITIAL_USERS.userB.metrics.routineName,
+            days_per_week: INITIAL_USERS.userB.metrics.daysPerWeek,
+            weekly_schedule: INITIAL_USERS.userB.metrics.weeklySchedule,
+            notes: INITIAL_USERS.userB.metrics.notes,
           },
         ];
 
@@ -532,6 +585,11 @@ export default function App() {
     };
   }, []);
 
+  const setSessionsForSlot = (slot: UserId, sessions: WorkoutSessionRecord[]) => {
+    if (slot === 'userB') setSessionsB(sessions);
+    else setSessionsA(sessions);
+  };
+
   const refreshSlotTelemetry = async (
     targetSlot: UserId,
     signal?: AbortSignal,
@@ -544,6 +602,7 @@ export default function App() {
       getWorkouts(activeBackendId, {endDate: effectiveDate, signal}),
     ]);
     if (signal?.aborted) return;
+    setSessionsForSlot(targetSlot, sessions);
     setUsers((prev) => ({
       ...prev,
       [targetSlot]: applyDashboardTelemetry(
@@ -564,7 +623,7 @@ export default function App() {
     const syncLiveTelemetry = async () => {
       try {
         if (profile === 'compare') {
-          const [cmp, sessionsA, sessionsB] = await Promise.all([
+          const [cmp, fetchedA, fetchedB] = await Promise.all([
             compareUsers(
               backendUserIds.userA,
               backendUserIds.userB,
@@ -575,17 +634,19 @@ export default function App() {
             getWorkouts(backendUserIds.userB, {endDate: selectedDate, signal: controller.signal}),
           ]);
           if (controller.signal.aborted) return;
+          setSessionsA(fetchedA);
+          setSessionsB(fetchedB);
           setUsers((prev) => ({
             userA: applyDashboardTelemetry(
               prev.userA,
               cmp.user_a,
-              sessionsA,
+              fetchedA,
               cmp.user_a.logged_meals
             ),
             userB: applyDashboardTelemetry(
               prev.userB,
               cmp.user_b,
-              sessionsB,
+              fetchedB,
               cmp.user_b.logged_meals
             ),
           }));
@@ -640,14 +701,6 @@ export default function App() {
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(users));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [users]);
 
   useEffect(() => {
     try {
@@ -733,6 +786,15 @@ export default function App() {
       daily_protein_target_g: updates.proteinTarget,
       daily_carbs_target_g: updates.carbsTarget,
       daily_fat_target_g: updates.fatTarget,
+      weight_kg: updates.metrics.weightKg,
+      height_cm: updates.metrics.heightCm,
+      age: updates.metrics.age,
+      body_fat_pct: updates.metrics.bodyFatPct,
+      training_goal: updates.metrics.goal,
+      routine_name: updates.metrics.routineName,
+      days_per_week: updates.metrics.daysPerWeek,
+      weekly_schedule: updates.metrics.weeklySchedule,
+      notes: updates.metrics.notes,
     }).catch((err) => {
       console.warn('Unable to persist profile targets:', err);
     });
@@ -740,7 +802,7 @@ export default function App() {
 
   const handleLogMeal = async (
     userId: UserId,
-    payload: { food_id: string; quantity: number; logged_date: string }
+    payload: { food_id: string; quantity: number; logged_date: string; unit?: string }
   ): Promise<LoggedMealResponse> => {
     if (!usersReady) {
       throw new Error('User profiles are still loading. Please try again.');
@@ -751,6 +813,7 @@ export default function App() {
       food_id: payload.food_id,
       quantity: payload.quantity,
       logged_date: payload.logged_date,
+      unit: payload.unit,
     });
 
     const entry: MealEntry = {
@@ -775,7 +838,11 @@ export default function App() {
       setSelectedDate(payload.logged_date);
     }
 
-    await refreshSlotTelemetry(userId, undefined, payload.logged_date);
+    try {
+      await refreshSlotTelemetry(userId, undefined, payload.logged_date);
+    } catch (err) {
+      console.warn('Meal logged but dashboard refresh failed:', err);
+    }
     return logged;
   };
 
@@ -789,22 +856,28 @@ export default function App() {
         meals: prev[userId].meals.filter((m) => m.id !== mealId),
       },
     }));
-    await refreshSlotTelemetry(userId, undefined, selectedDate);
+    try {
+      await refreshSlotTelemetry(userId, undefined, selectedDate);
+    } catch (err) {
+      console.warn('Meal deleted but dashboard refresh failed:', err);
+    }
   };
 
   const handleToggleGymDay = (userId: UserId, dateKey: string) => {
+    // Local-only calendar affordance anchored to the selected date.
+    // Gym days are otherwise derived from backend sessions on every refresh;
+    // never overwrite the backend streak here (meals + workouts).
     setUsers((prev) => {
       const target = prev[userId];
       const exists = target.gymDays.includes(dateKey);
       const nextGymDays = exists
         ? target.gymDays.filter((d) => d !== dateKey)
-        : [...target.gymDays, dateKey];
+        : [...target.gymDays, dateKey].sort();
       return {
         ...prev,
         [userId]: {
           ...target,
           gymDays: nextGymDays,
-          streakDays: computeCurrentStreak(nextGymDays),
         },
       };
     });
@@ -820,6 +893,7 @@ export default function App() {
       reps: number;
       sets: number;
       session_date: string;
+      isBodyweight?: boolean;
     }
   ): Promise<void> => {
     if (!usersReady) {
@@ -832,6 +906,7 @@ export default function App() {
       muscle_group: payload.muscle.toLowerCase(),
       weight_kg: payload.weight,
       reps: payload.reps,
+      is_bodyweight: payload.isBodyweight ?? payload.weight === 0,
     }));
 
     await logWorkout({
@@ -843,7 +918,11 @@ export default function App() {
     if (targetSessionDate !== selectedDate) {
       setSelectedDate(targetSessionDate);
     }
-    await refreshSlotTelemetry(userId, undefined, targetSessionDate);
+    try {
+      await refreshSlotTelemetry(userId, undefined, targetSessionDate);
+    } catch (err) {
+      console.warn('Workout logged but dashboard refresh failed:', err);
+    }
     setExercise(payload.exercise);
   };
 
@@ -866,26 +945,18 @@ export default function App() {
   };
 
   const handleResetDefaults = () => {
-    const fresh = structuredClone(INITIAL_USERS);
-    setUsers(fresh);
+    // Local-only reset: clear the custom exercise library kept in localStorage.
+    // Backend SQLite data (meals, workouts, profiles) is intentionally untouched
+    // and will be re-fetched on the next dashboard sync.
     setCustomExercises([]);
-    setExercise('bench_press');
     try {
-      localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(CUSTOM_EXERCISES_KEY);
     } catch {
       // Ignore storage errors
     }
   };
 
-  const hasCustomLogs =
-    users.userA.meals.length > 0 ||
-    users.userA.workouts.length > 0 ||
-    users.userB.meals.length > 0 ||
-    users.userB.workouts.length > 0 ||
-    customExercises.length > 0 ||
-    users.userA.gymDays.length !== INITIAL_USERS.userA.gymDays.length ||
-    users.userB.gymDays.length !== INITIAL_USERS.userB.gymDays.length;
+  const hasCustomLogs = customExercises.length > 0;
 
   const activeEditableUserId: UserId = profile === 'userB' ? 'userB' : 'userA';
   const activeNutritionUser = users[activeEditableUserId];
@@ -931,6 +1002,7 @@ export default function App() {
                 onAnatomyViewChange={setAnatomyView}
                 userA={users.userA}
                 userB={users.userB}
+                selectedDate={selectedDate}
                 onSelectMuscle={handleSelectMuscle}
                 onOpenWorkoutModal={handleOpenWorkoutModal}
                 onToggleGymDay={handleToggleGymDay}
@@ -950,6 +1022,19 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'today' && (
+          <TodayWorkoutCard
+            profile={profile}
+            userA={users.userA}
+            userB={users.userB}
+            sessionsA={sessionsA}
+            sessionsB={sessionsB}
+            customExercises={customExercises}
+            selectedDate={selectedDate}
+            onLogWorkout={handleOpenWorkoutModal}
+          />
+        )}
+
         {activeTab === 'body' && (
           <div className="flex flex-col gap-8">
             <BodySilhouette
@@ -958,6 +1043,7 @@ export default function App() {
               onAnatomyViewChange={setAnatomyView}
               userA={users.userA}
               userB={users.userB}
+              selectedDate={selectedDate}
               onSelectMuscle={handleSelectMuscle}
               onOpenWorkoutModal={handleOpenWorkoutModal}
               onToggleGymDay={handleToggleGymDay}
@@ -973,6 +1059,17 @@ export default function App() {
               userA={users.userA}
               userB={users.userB}
               customExercises={customExercises}
+            />
+
+            <TodayWorkoutCard
+              profile={profile}
+              userA={users.userA}
+              userB={users.userB}
+              sessionsA={sessionsA}
+              sessionsB={sessionsB}
+              customExercises={customExercises}
+              selectedDate={selectedDate}
+              onLogWorkout={handleOpenWorkoutModal}
             />
           </div>
         )}
@@ -1101,6 +1198,7 @@ export default function App() {
         todayDate={todayDate}
         userA={users.userA}
         userB={users.userB}
+        backendUserIds={backendUserIds}
         onLogMeal={handleLogMeal}
         onDeleteMeal={handleDeleteMeal}
       />
@@ -1116,6 +1214,7 @@ export default function App() {
         initialMuscle={workoutModalContext.muscle}
         users={[users.userA, users.userB]}
         customExercises={customExercises}
+        backendUserIds={backendUserIds}
         onAddCustomExercise={handleAddCustomExercise}
         onLogWorkout={handleLogWorkout}
       />

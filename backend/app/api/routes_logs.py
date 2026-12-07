@@ -40,6 +40,7 @@ class MealLogRequest(BaseModel):
     food_id: str
     quantity: float
     logged_date: str | None = None
+    unit: str | None = None
 
 
 class WorkoutSetInput(BaseModel):
@@ -47,6 +48,7 @@ class WorkoutSetInput(BaseModel):
     muscle_group: str
     weight_kg: float
     reps: int
+    is_bodyweight: bool | None = None
 
 
 class WorkoutLogRequest(BaseModel):
@@ -119,9 +121,18 @@ def log_meal_endpoint(payload: MealLogRequest) -> dict[str, Any]:
             food_id=cleaned_food_id,
             quantity=payload.quantity,
             logged_date=resolved_date,
+            unit=payload.unit,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        msg = str(exc)
+        # Incompatible units are a client unit error (422), not a generic bad request.
+        if (
+            "not compatible" in msg
+            or "Unsupported unit" in msg
+            or "cannot be logged" in msg
+        ):
+            raise HTTPException(status_code=422, detail=msg) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
 
 
 @router.get("/meals/{user_id}")
@@ -147,7 +158,14 @@ def get_meals_endpoint(
             end_date=end_date,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        msg = str(exc)
+        if (
+            "before 1970" in msg
+            or "Invalid date range" in msg
+            or "not supported" in msg
+        ):
+            raise HTTPException(status_code=422, detail=msg) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
 
 
 @router.delete("/meals/{user_id}/{log_id}")
@@ -206,4 +224,11 @@ def get_workouts_endpoint(
             end_date=end_date,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        msg = str(exc)
+        if (
+            "before 1970" in msg
+            or "Invalid date range" in msg
+            or "not supported" in msg
+        ):
+            raise HTTPException(status_code=422, detail=msg) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
