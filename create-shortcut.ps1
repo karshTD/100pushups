@@ -16,12 +16,17 @@ if (-not (Test-Path $IconPath)) {
 
 $Shell = New-Object -ComObject WScript.Shell
 
+$CmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+
 function New-AppShortcut {
     param([string]$LinkPath)
     $Shortcut = $Shell.CreateShortcut($LinkPath)
-    $Shortcut.TargetPath = $TargetBat
+    # Target cmd.exe so Windows Explorer allows "Pin to taskbar" (blocked for raw .bat targets).
+    $Shortcut.TargetPath = $CmdExe
+    $Shortcut.Arguments = "/c `"$TargetBat`""
     $Shortcut.WorkingDirectory = $Root
     $Shortcut.IconLocation = "$IconPath,0"
+    $Shortcut.WindowStyle = 7
     $Shortcut.Description = 'Launch 100pushups Fitness Telemetry (Backend + Frontend)'
     $Shortcut.Save()
     Write-Host "Created shortcut: $LinkPath"
