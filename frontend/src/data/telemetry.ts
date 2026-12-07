@@ -224,6 +224,12 @@ export function toDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
 export function generateStreakDates(streakDays: number, anchorDate = new Date()): string[] {
   const dates: string[] = [];
   for (let i = 0; i < streakDays; i++) {
@@ -559,6 +565,78 @@ export function getStreakMeta(days: number): {
     pipsFilled,
     nextMilestone,
   };
+}
+
+export interface StreakTierVisual {
+  index: number;
+  id: 'spark' | 'ember' | 'blaze' | 'inferno';
+  label: string;
+  minPoints: number;
+  outer: string;
+  mid: string;
+  core: string;
+  spark: string;
+  glow: string;
+}
+
+export const STREAK_FLAME_TIERS: StreakTierVisual[] = [
+  {
+    index: 0,
+    id: 'spark',
+    label: 'Spark',
+    minPoints: 0,
+    outer: '#EAB308',
+    mid: '#FACC15',
+    core: '#FEF9C3',
+    spark: '#FDE047',
+    glow: 'rgba(234, 179, 8, 0.44)',
+  },
+  {
+    index: 1,
+    id: 'ember',
+    label: 'Ember',
+    minPoints: 20,
+    outer: '#EA580C',
+    mid: '#FB923C',
+    core: '#FFEDD5',
+    spark: '#FDBA74',
+    glow: 'rgba(249, 115, 22, 0.48)',
+  },
+  {
+    index: 2,
+    id: 'blaze',
+    label: 'Blaze',
+    minPoints: 60,
+    outer: '#DC2626',
+    mid: '#EF4444',
+    core: '#FECACA',
+    spark: '#F87171',
+    glow: 'rgba(239, 68, 68, 0.52)',
+  },
+  {
+    index: 3,
+    id: 'inferno',
+    label: 'Inferno',
+    minPoints: 120,
+    outer: '#6D28D9',
+    mid: '#A855F7',
+    core: '#F3E8FF',
+    spark: '#D8B4FE',
+    glow: 'rgba(147, 51, 234, 0.6)',
+  },
+];
+
+export function resolveStreakTierVisual(tierLabel?: string, streakPoints = 0): StreakTierVisual {
+  const normalized = (tierLabel ?? '').toLowerCase();
+  const byLabel = STREAK_FLAME_TIERS.find((t) => t.id === normalized);
+  if (byLabel) return byLabel;
+  let matched = STREAK_FLAME_TIERS[0];
+  for (const tier of STREAK_FLAME_TIERS) {
+    if (streakPoints >= tier.minPoints) {
+      matched = tier;
+    }
+  }
+  return matched;
 }
 
 export interface FlameTier {

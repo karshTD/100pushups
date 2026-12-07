@@ -64,7 +64,9 @@ def log_workout_session(
     normalized_sets = [_validate_and_normalize_set(item, idx) for idx, item in enumerate(sets)]
 
     resolved_date = date.today().isoformat() if session_date is None else str(session_date).strip()
-    date.fromisoformat(resolved_date)
+    parsed_date = date.fromisoformat(resolved_date)
+    if parsed_date > date.today():
+        raise ValueError(f"Future session_date '{resolved_date}' is not allowed.")
 
     _ = get_next_session_number(user_id, db_path=db_path)
     session = create_workout_session(
@@ -150,7 +152,7 @@ def get_session_history(
             bucket["_muscles"].add(muscle_group)
 
     sessions: list[dict[str, Any]] = []
-    for key in sorted(grouped.keys(), key=lambda item: item[0]):
+    for key in sorted(grouped.keys(), key=lambda item: (grouped[item]["session_date"], item[0])):
         bucket = grouped[key]
         muscles = sorted(bucket.pop("_muscles"))
         bucket["total_volume_kg"] = round(bucket["total_volume_kg"], 2)

@@ -174,7 +174,9 @@ def log_meal_item(
         raise ValueError(f"User '{user_id}' not found.")
 
     resolved_date = date.today().isoformat() if logged_date is None else str(logged_date).strip()
-    date.fromisoformat(resolved_date)
+    parsed_date = date.fromisoformat(resolved_date)
+    if parsed_date > date.today():
+        raise ValueError(f"Future logged_date '{resolved_date}' is not allowed.")
 
     macros = calculate_macros(food_id, quantity, db_path=db_path)
     logged_row = insert_food_log(
@@ -197,6 +199,33 @@ def log_meal_item(
         "protein_g": macros["protein_g"],
         "carbs_g": macros["carbs_g"],
         "fat_g": macros["fat_g"],
+    }
+
+
+def format_meal_log_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a joined food_logs + food_catalog row into the API meal shape."""
+    base_amount = float(row.get("base_amount") or 0.0)
+    qty = float(row.get("quantity") or 0.0)
+    carbs_g = float(row.get("computed_carbs_g") or 0.0)
+    fat_g = float(row.get("computed_fat_g") or 0.0)
+    if carbs_g == 0.0 and row.get("carbs_per_base_g") and base_amount > 0:
+        carbs_g = round(float(row["carbs_per_base_g"]) * (qty / base_amount), 2)
+    if fat_g == 0.0 and row.get("fat_per_base_g") and base_amount > 0:
+        fat_g = round(float(row["fat_per_base_g"]) * (qty / base_amount), 2)
+
+    return {
+        "log_id": row["log_id"],
+        "user_id": row["user_id"],
+        "food_id": row["food_id"],
+        "name": row.get("food_name") or row["food_id"],
+        "base_unit": row.get("base_unit") or "serving",
+        "quantity": qty,
+        "calories": round(float(row["computed_calories"]), 2),
+        "protein_g": round(float(row["computed_protein_g"]), 2),
+        "carbs_g": round(carbs_g, 2),
+        "fat_g": round(fat_g, 2),
+        "logged_date": row["logged_date"],
+        "logged_at": row["logged_at"],
     }
 
 
@@ -233,34 +262,7 @@ def get_user_meals(
         db_path=db_path,
     )
 
-    meals: list[dict[str, Any]] = []
-    for row in reversed(rows):
-        base_amount = float(row.get("base_amount") or 0.0)
-        qty = float(row.get("quantity") or 0.0)
-        carbs_g = float(row.get("computed_carbs_g") or 0.0)
-        fat_g = float(row.get("computed_fat_g") or 0.0)
-        if carbs_g == 0.0 and row.get("carbs_per_base_g") and base_amount > 0:
-            carbs_g = round(float(row["carbs_per_base_g"]) * (qty / base_amount), 2)
-        if fat_g == 0.0 and row.get("fat_per_base_g") and base_amount > 0:
-            fat_g = round(float(row["fat_per_base_g"]) * (qty / base_amount), 2)
-
-        meals.append(
-            {
-                "log_id": row["log_id"],
-                "user_id": row["user_id"],
-                "food_id": row["food_id"],
-                "name": row.get("food_name") or row["food_id"],
-                "base_unit": row.get("base_unit") or "serving",
-                "quantity": qty,
-                "calories": round(float(row["computed_calories"]), 2),
-                "protein_g": round(float(row["computed_protein_g"]), 2),
-                "carbs_g": round(carbs_g, 2),
-                "fat_g": round(fat_g, 2),
-                "logged_date": row["logged_date"],
-                "logged_at": row["logged_at"],
-            }
-        )
-    return meals
+    return [format_meal_log_row(row) for row in reversed(rows)]
 
 
 def register_custom_food(

@@ -83,7 +83,7 @@ Open `http://localhost:3000`. Vite proxies `/api/*` and `/health` to `http://loc
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | No | — | Enables AI meal text parsing & AI coach summaries. Omit or leave placeholder for deterministic offline mode. |
-| `GEMINI_MODEL` | No | `gemini-3.8-flash` | Gemini model ID used when `GEMINI_API_KEY` is set. |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model ID used when `GEMINI_API_KEY` is set. |
 | `FITNESS_DB_PATH` | No | `data/fitness_tracker.db` | Override path to the SQLite database file. |
 
 ## Verification & Checks

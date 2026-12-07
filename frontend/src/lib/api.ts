@@ -57,8 +57,12 @@ export interface HeatmapMuscleEntry {
 
 export interface StreakSummary {
   streak_days: number;
+  streak_points: number;
   shade_tier: number;
   tier_label: 'spark' | 'ember' | 'blaze' | 'inferno' | string;
+  next_tier_label?: string | null;
+  next_tier_points?: number | null;
+  points_to_next_tier?: number;
   active_today: boolean;
 }
 
@@ -91,6 +95,7 @@ export interface DashboardAnalyticsResponse {
   target_date: string;
   days_window: number;
   nutrition: NutritionSummary;
+  logged_meals?: LoggedMealResponse[];
   muscle_heatmap: Record<string, HeatmapMuscleEntry>;
   streak: StreakSummary;
   progression: ProgressionSummary;
@@ -320,7 +325,7 @@ export function getDashboard(
 ): Promise<DashboardAnalyticsResponse> {
   return apiRequest<DashboardAnalyticsResponse>(
     buildUrl(`/api/dashboard/${encodeURIComponent(userId)}`, {
-      target_date: params?.targetDate,
+      date: params?.targetDate,
       days_window: params?.daysWindow,
     }),
     {signal: params?.signal}
@@ -337,7 +342,7 @@ export function compareUsers(
     buildUrl('/api/compare', {
       user_a: userA,
       user_b: userB,
-      target_date: targetDate,
+      date: targetDate,
     }),
     {signal}
   );
@@ -372,7 +377,7 @@ export function getMeals(
 ): Promise<LoggedMealResponse[]> {
   return apiRequest<LoggedMealResponse[]>(
     buildUrl(`/api/meals/${encodeURIComponent(userId)}`, {
-      target_date: params?.targetDate,
+      date: params?.targetDate,
       start_date: params?.startDate,
       end_date: params?.endDate,
     }),
@@ -421,11 +426,11 @@ export function generateSummary(
 ): Promise<CoachSummaryResponse> {
   return apiRequest<CoachSummaryResponse>(
     buildUrl(`/api/summary/${encodeURIComponent(userId)}`, {
-      target_date: targetDate,
+      date: targetDate,
     }),
     {
       method: 'POST',
-      body: JSON.stringify(targetDate ? {target_date: targetDate} : {}),
+      body: JSON.stringify(targetDate ? {date: targetDate} : {}),
       signal,
     }
   );

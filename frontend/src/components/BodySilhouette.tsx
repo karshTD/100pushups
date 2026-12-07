@@ -1,11 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { Calendar, Dumbbell } from 'lucide-react';
-import { getStreakMeta, getWeeklyFlameStats } from '../data/telemetry';
+import { getWeeklyFlameStats, resolveStreakTierVisual } from '../data/telemetry';
 import type { AnatomyView, MuscleId, ProfileMode, UserId, UserTelemetry } from '../types';
 import { BottomSheet } from './AppleControls';
 import { SegmentedControl } from './SegmentedControl';
 import { StreakCalendar } from './StreakCalendar';
-import { InteractiveStreakFlame } from './StreakFlame';
+import { formatStreakPointsSummary, InteractiveStreakFlame } from './StreakFlame';
 
 interface BodySilhouetteProps {
   profile: ProfileMode;
@@ -349,12 +349,24 @@ export const BodySilhouette: React.FC<BodySilhouetteProps> = ({
   const [calendarOpen, setCalendarOpen] = useState(false);
 
   const activeUser = profile === 'userB' ? userB : userA;
-  const streakMeta = getStreakMeta(activeUser.streakDays);
+  const activeStreakPoints = activeUser.streakPoints ?? 0;
+  const activeTierVisual = resolveStreakTierVisual(activeUser.streakTierLabel, activeStreakPoints);
+  const streakSummaryLine = formatStreakPointsSummary(
+    activeUser.streakDays,
+    activeStreakPoints,
+    activeUser.streakTierLabel
+  );
+  const flameTargetUser =
+    profile === 'compare'
+      ? (userB.streakPoints ?? userB.streakDays) >= (userA.streakPoints ?? userA.streakDays)
+        ? userB
+        : userA
+      : activeUser;
   const flameStatsA = getWeeklyFlameStats(userA);
   const flameStatsB = getWeeklyFlameStats(userB);
   const activeFlameStats =
     profile === 'compare'
-      ? flameStatsB.score >= flameStatsA.score
+      ? flameTargetUser.id === userB.id
         ? flameStatsB
         : flameStatsA
       : profile === 'userB'
@@ -362,9 +374,7 @@ export const BodySilhouette: React.FC<BodySilhouetteProps> = ({
         : flameStatsA;
   const compareFlameLabel =
     profile === 'compare'
-      ? flameStatsB.score >= flameStatsA.score
-        ? `${userB.label} leads (${userA.label} ${flameStatsA.score} vs ${userB.label} ${flameStatsB.score})`
-        : `${userA.label} leads (${userA.label} ${flameStatsA.score} vs ${userB.label} ${flameStatsB.score})`
+      ? `${userA.label} ${userA.streakPoints ?? 0} pts vs ${userB.label} ${userB.streakPoints ?? 0} pts`
       : undefined;
 
   const handleHoverMuscle = (
@@ -525,19 +535,25 @@ export const BodySilhouette: React.FC<BodySilhouetteProps> = ({
                   : activeUser.streakDays}
               </span>
             </button>
-            <InteractiveStreakFlame stats={activeFlameStats} compareLabel={compareFlameLabel} />
+            <InteractiveStreakFlame
+              streakDays={flameTargetUser.streakDays}
+              streakPoints={flameTargetUser.streakPoints ?? 0}
+              tierLabel={flameTargetUser.streakTierLabel}
+              stats={activeFlameStats}
+              compareLabel={compareFlameLabel}
+            />
           </div>
 
           <button
             type="button"
             onClick={() => setCalendarOpen(true)}
-            className="pressable group min-h-[44px] inline-flex items-center gap-2 text-[17px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            className="pressable group min-h-[36px] inline-flex items-center gap-2 text-[15px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
             aria-label="Open streak calendar"
           >
-            <span>
+            <span className="font-mono tabular-nums">
               {profile === 'compare'
-                ? `Day streaks (${userA.label} / ${userB.label})`
-                : 'Day streak'}
+                ? `${userA.streakDays}d (${userA.streakPoints ?? 0} pts) / ${userB.streakDays}d (${userB.streakPoints ?? 0} pts)`
+                : streakSummaryLine}
             </span>
             <Calendar className="w-4 h-4 text-[var(--accent)]" />
           </button>
@@ -621,7 +637,7 @@ export const BodySilhouette: React.FC<BodySilhouetteProps> = ({
         subtitle={
           profile === 'compare'
             ? 'Gym attendance comparison'
-            : `${streakMeta.tier} · Next milestone at ${streakMeta.nextMilestone} days`
+            : `${activeTierVisual.label} · ${streakSummaryLine}`
         }
       >
         <StreakCalendar

@@ -79,10 +79,18 @@ export interface WorkoutEntry {
   loggedAt: string;
 }
 
+export type StreakTierLabel = 'spark' | 'ember' | 'blaze' | 'inferno';
+
 export interface UserTelemetry {
   id: UserId;
   label: string;
   streakDays: number;
+  streakPoints?: number;
+  streakShadeTier?: number;
+  streakTierLabel?: StreakTierLabel;
+  nextTierLabel?: string | null;
+  nextTierPoints?: number | null;
+  pointsToNextTier?: number;
   gymDays: string[];
   volumeTons: number;
   proteinHit: number;

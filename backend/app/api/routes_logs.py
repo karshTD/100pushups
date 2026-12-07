@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
+from app.api.validators import resolve_and_validate_date
 from app.db.repositories import delete_food_log, get_food_by_id, get_user
 from app.services.food_engine import (
     get_user_meals,
@@ -111,12 +112,13 @@ def log_meal_endpoint(payload: MealLogRequest) -> dict[str, Any]:
             detail=f"Food item '{payload.food_id}' not found.",
         )
 
+    resolved_date = resolve_and_validate_date(payload.logged_date)
     try:
         return log_meal_item(
             user_id=cleaned_user_id,
             food_id=cleaned_food_id,
             quantity=payload.quantity,
-            logged_date=payload.logged_date,
+            logged_date=resolved_date,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -125,6 +127,7 @@ def log_meal_endpoint(payload: MealLogRequest) -> dict[str, Any]:
 @router.get("/meals/{user_id}")
 def get_meals_endpoint(
     user_id: str,
+    date_param: str | None = Query(default=None, alias="date"),
     target_date: str | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
@@ -135,10 +138,11 @@ def get_meals_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"User '{user_id}' not found.",
         )
+    resolved_target = resolve_and_validate_date(date_param, target_date)
     try:
         return get_user_meals(
             user_id=user_id,
-            target_date=target_date,
+            target_date=resolved_target,
             start_date=start_date,
             end_date=end_date,
         )
@@ -171,11 +175,12 @@ def log_workout_endpoint(payload: WorkoutLogRequest) -> dict[str, Any]:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"User '{payload.user_id}' not found.",
         )
+    resolved_date = resolve_and_validate_date(payload.session_date)
     try:
         return log_workout_session(
             user_id=payload.user_id,
             sets=[item.model_dump() for item in payload.sets],
-            session_date=payload.session_date,
+            session_date=resolved_date,
             notes=payload.notes,
         )
     except ValueError as exc:

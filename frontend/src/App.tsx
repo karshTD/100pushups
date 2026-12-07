@@ -13,6 +13,7 @@ import {
   INITIAL_USERS,
   MUSCLE_DEFAULT_EXERCISE,
   normalizeExerciseKey,
+  shiftIsoDate,
   toDateKey,
 } from './data/telemetry';
 import {
@@ -21,7 +22,6 @@ import {
   createUser,
   deleteMeal,
   getDashboard,
-  getMeals,
   getUsers,
   getWorkouts,
   logMeal,
@@ -44,6 +44,7 @@ import type {
   MuscleStatus,
   ProfileMode,
   ProgressionPoint,
+  StreakTierLabel,
   ThemePreference,
   UserId,
   UserMetrics,
@@ -160,12 +161,6 @@ function formatExerciseLabel(exerciseId: string): string {
     .join(' ');
 }
 
-function shiftIsoDate(isoDate: string, deltaDays: number): string {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  return dt.toISOString().slice(0, 10);
-}
-
 function getIsoWeekLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
@@ -264,7 +259,7 @@ function buildProgressionFromBackend(
   const perExerciseSession: Record<string, ProgressionPoint[]> = {};
   const perExerciseWeekBuckets: Record<string, Map<string, ProgressionPoint[]>> = {};
 
-  for (const session of sessions) {
+  sessions.forEach((session, idx) => {
     const sessionBest: Record<string, {w: number; r: number}> = {};
     for (const set of session.sets) {
       const exId = set.exercise_id;
@@ -280,7 +275,7 @@ function buildProgressionFromBackend(
         perExerciseWeekBuckets[exId] = new Map();
       }
       const pt: ProgressionPoint = {
-        l: `S${session.session_number}`,
+        l: `S${idx + 1}`,
         w: best.w,
         r: best.r,
       };
@@ -289,15 +284,15 @@ function buildProgressionFromBackend(
       weekBucket.push(pt);
       perExerciseWeekBuckets[exId].set(weekLabel, weekBucket);
     }
-  }
+  });
 
   const progression: Record<ExerciseKey, ExerciseProgression> = {};
   const exerciseLabels: Record<ExerciseKey, string> = {};
 
   if (bySessionSummary.length > 0) {
     progression.all = {
-      session: bySessionSummary.map((s) => ({
-        l: `S${s.session_number}`,
+      session: bySessionSummary.map((s, idx) => ({
+        l: `S${idx + 1}`,
         w: s.max_weight_kg,
         r: s.set_count,
       })),
@@ -337,10 +332,10 @@ function mapMealsFromBackend(remoteMeals: LoggedMealResponse[]): MealEntry[] {
   return remoteMeals.map((m) => ({
     id: m.log_id,
     name: `${m.name} (${m.quantity} ${m.base_unit})`,
-    protein: Math.round(m.protein_g),
+    protein: Number(m.protein_g.toFixed(1)),
     calories: Math.round(m.calories),
-    carbs: Math.round(m.carbs_g),
-    fat: Math.round(m.fat_g),
+    carbs: Number(m.carbs_g.toFixed(1)),
+    fat: Number(m.fat_g.toFixed(1)),
     loggedAt: m.logged_at,
   }));
 }
@@ -369,22 +364,29 @@ function applyDashboardTelemetry(
   ).sort();
 
   const {progression, exerciseLabels} = buildProgressionFromBackend(analytics, sessions);
+  const syncedMeals = analytics.logged_meals ?? remoteMeals;
 
   return {
     ...current,
     label: analytics.display_name || current.label,
     streakDays: analytics.streak.streak_days,
+    streakPoints: analytics.streak.streak_points ?? 0,
+    streakShadeTier: analytics.streak.shade_tier ?? 0,
+    streakTierLabel: (analytics.streak.tier_label as StreakTierLabel) ?? 'spark',
+    nextTierLabel: analytics.streak.next_tier_label ?? null,
+    nextTierPoints: analytics.streak.next_tier_points ?? null,
+    pointsToNextTier: analytics.streak.points_to_next_tier ?? 0,
     gymDays,
     volumeTons: Number((weeklyVolumeKg / 1000).toFixed(1)),
-    proteinHit: Math.round(analytics.nutrition.consumed_protein_g),
+    proteinHit: Number(analytics.nutrition.consumed_protein_g.toFixed(1)),
     proteinTarget: analytics.nutrition.target_protein_g,
     calorieHit: Math.round(analytics.nutrition.consumed_calories),
     calorieTarget: analytics.nutrition.target_calories,
-    carbsHit: Math.round(analytics.nutrition.consumed_carbs_g ?? 0),
+    carbsHit: Number((analytics.nutrition.consumed_carbs_g ?? 0).toFixed(1)),
     carbsTarget: Math.round(analytics.nutrition.target_carbs_g ?? current.carbsTarget),
-    fatHit: Math.round(analytics.nutrition.consumed_fat_g ?? 0),
+    fatHit: Number((analytics.nutrition.consumed_fat_g ?? 0).toFixed(1)),
     fatTarget: Math.round(analytics.nutrition.target_fat_g ?? current.fatTarget),
-    meals: remoteMeals ? mapMealsFromBackend(remoteMeals) : current.meals,
+    meals: syncedMeals ? mapMealsFromBackend(syncedMeals) : current.meals,
     metrics: {
       ...current.metrics,
       bodyType: normalizedBodyType,
@@ -430,6 +432,8 @@ export default function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     loadThemePreference()
   );
+  const todayDate = toDateKey(new Date());
+  const [selectedDate, setSelectedDate] = useState<string>(() => todayDate);
   const [activeTab, setActiveTab] = useState<AppTab>(() => parseTabFromHash());
   const [profile, setProfile] = useState<ProfileMode>('userA');
   const [anatomyView, setAnatomyView] = useState<AnatomyView>('front');
@@ -530,22 +534,28 @@ export default function App() {
 
   const refreshSlotTelemetry = async (
     targetSlot: UserId,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    dateOverride?: string
   ): Promise<void> => {
     const activeBackendId = backendUserIds[targetSlot];
-    const [dashboard, sessions, meals] = await Promise.all([
-      getDashboard(activeBackendId, {daysWindow: 7, signal}),
-      getWorkouts(activeBackendId, {signal}),
-      getMeals(activeBackendId, {signal}),
+    const effectiveDate = dateOverride ?? selectedDate;
+    const [dashboard, sessions] = await Promise.all([
+      getDashboard(activeBackendId, {targetDate: effectiveDate, daysWindow: 7, signal}),
+      getWorkouts(activeBackendId, {endDate: effectiveDate, signal}),
     ]);
     if (signal?.aborted) return;
     setUsers((prev) => ({
       ...prev,
-      [targetSlot]: applyDashboardTelemetry(prev[targetSlot], dashboard, sessions, meals),
+      [targetSlot]: applyDashboardTelemetry(
+        prev[targetSlot],
+        dashboard,
+        sessions,
+        dashboard.logged_meals
+      ),
     }));
   };
 
-  // Fetch live dashboard & comparison analytics whenever profile mode or user IDs change
+  // Fetch live dashboard & comparison analytics whenever profile mode, user IDs, or selectedDate change
   useEffect(() => {
     if (!usersReady) return;
 
@@ -554,25 +564,33 @@ export default function App() {
     const syncLiveTelemetry = async () => {
       try {
         if (profile === 'compare') {
-          const [cmp, sessionsA, sessionsB, mealsA, mealsB] = await Promise.all([
+          const [cmp, sessionsA, sessionsB] = await Promise.all([
             compareUsers(
               backendUserIds.userA,
               backendUserIds.userB,
-              undefined,
+              selectedDate,
               controller.signal
             ),
-            getWorkouts(backendUserIds.userA, {signal: controller.signal}),
-            getWorkouts(backendUserIds.userB, {signal: controller.signal}),
-            getMeals(backendUserIds.userA, {signal: controller.signal}),
-            getMeals(backendUserIds.userB, {signal: controller.signal}),
+            getWorkouts(backendUserIds.userA, {endDate: selectedDate, signal: controller.signal}),
+            getWorkouts(backendUserIds.userB, {endDate: selectedDate, signal: controller.signal}),
           ]);
           if (controller.signal.aborted) return;
           setUsers((prev) => ({
-            userA: applyDashboardTelemetry(prev.userA, cmp.user_a, sessionsA, mealsA),
-            userB: applyDashboardTelemetry(prev.userB, cmp.user_b, sessionsB, mealsB),
+            userA: applyDashboardTelemetry(
+              prev.userA,
+              cmp.user_a,
+              sessionsA,
+              cmp.user_a.logged_meals
+            ),
+            userB: applyDashboardTelemetry(
+              prev.userB,
+              cmp.user_b,
+              sessionsB,
+              cmp.user_b.logged_meals
+            ),
           }));
         } else {
-          await refreshSlotTelemetry(profile, controller.signal);
+          await refreshSlotTelemetry(profile, controller.signal, selectedDate);
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -586,7 +604,7 @@ export default function App() {
     return () => {
       controller.abort();
     };
-  }, [usersReady, profile, backendUserIds]);
+  }, [usersReady, profile, backendUserIds, selectedDate]);
 
   // Apply light/dark theme respecting prefers-color-scheme when set to 'system'
   useEffect(() => {
@@ -737,23 +755,27 @@ export default function App() {
 
     const entry: MealEntry = {
       id: logged.log_id,
-      name: logged.name,
-      protein: Math.round(logged.protein_g),
+      name: `${logged.name} (${logged.quantity} ${logged.base_unit})`,
+      protein: Number(logged.protein_g.toFixed(1)),
       calories: Math.round(logged.calories),
-      carbs: Math.round(logged.carbs_g),
-      fat: Math.round(logged.fat_g),
+      carbs: Number(logged.carbs_g.toFixed(1)),
+      fat: Number(logged.fat_g.toFixed(1)),
       loggedAt: logged.logged_at,
     };
 
-    setUsers((prev) => ({
-      ...prev,
-      [userId]: {
-        ...prev[userId],
-        meals: [entry, ...prev[userId].meals],
-      },
-    }));
+    if (payload.logged_date === selectedDate) {
+      setUsers((prev) => ({
+        ...prev,
+        [userId]: {
+          ...prev[userId],
+          meals: [entry, ...prev[userId].meals],
+        },
+      }));
+    } else {
+      setSelectedDate(payload.logged_date);
+    }
 
-    await refreshSlotTelemetry(userId);
+    await refreshSlotTelemetry(userId, undefined, payload.logged_date);
     return logged;
   };
 
@@ -767,7 +789,7 @@ export default function App() {
         meals: prev[userId].meals.filter((m) => m.id !== mealId),
       },
     }));
-    await refreshSlotTelemetry(userId);
+    await refreshSlotTelemetry(userId, undefined, selectedDate);
   };
 
   const handleToggleGymDay = (userId: UserId, dateKey: string) => {
@@ -797,13 +819,14 @@ export default function App() {
       weight: number;
       reps: number;
       sets: number;
+      session_date: string;
     }
   ): Promise<void> => {
     if (!usersReady) {
       throw new Error('User profiles are still loading. Please try again.');
     }
     const targetBackendId = backendUserIds[userId];
-    const todayKey = toDateKey(new Date());
+    const targetSessionDate = payload.session_date || selectedDate;
     const sets = Array.from({ length: payload.sets }, () => ({
       exercise_id: payload.exercise,
       muscle_group: payload.muscle.toLowerCase(),
@@ -814,10 +837,13 @@ export default function App() {
     await logWorkout({
       user_id: targetBackendId,
       sets,
-      session_date: todayKey,
+      session_date: targetSessionDate,
     });
 
-    await refreshSlotTelemetry(userId);
+    if (targetSessionDate !== selectedDate) {
+      setSelectedDate(targetSessionDate);
+    }
+    await refreshSlotTelemetry(userId, undefined, targetSessionDate);
     setExercise(payload.exercise);
   };
 
@@ -875,6 +901,9 @@ export default function App() {
         userBLabel={users.userB.label}
         notesOpen={aiDrawerOpen}
         onToggleNotes={() => setAiDrawerOpen((prev) => !prev)}
+        selectedDate={selectedDate}
+        todayDate={todayDate}
+        onDateChange={setSelectedDate}
       />
 
       <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 pt-5 sm:pt-6 pb-28 md:pb-8 flex flex-col gap-6">
@@ -975,7 +1004,7 @@ export default function App() {
                   Logged Meals ({activeNutritionUser.label})
                 </h2>
                 <span className="font-mono text-[13px] text-[var(--text-secondary)] tabular-nums">
-                  {activeNutritionUser.meals.length} today
+                  {activeNutritionUser.meals.length} on {selectedDate}
                 </span>
               </div>
 
@@ -1008,7 +1037,7 @@ export default function App() {
               ) : (
                 <div className="rounded-[20px] bg-[var(--surface-1)] p-6 flex flex-col items-start gap-3">
                   <p className="text-[15px] font-normal text-[var(--text-secondary)]">
-                    No meals added yet today. Describe what you ate and macros are looked up automatically.
+                    No meals logged on {selectedDate}. Describe what you ate and macros are looked up automatically.
                   </p>
                   <button
                     type="button"
@@ -1068,6 +1097,8 @@ export default function App() {
         open={mealModalOpen}
         onClose={() => setMealModalOpen(false)}
         profile={profile}
+        selectedDate={selectedDate}
+        todayDate={todayDate}
         userA={users.userA}
         userB={users.userB}
         onLogMeal={handleLogMeal}
@@ -1078,6 +1109,8 @@ export default function App() {
         open={workoutModalOpen}
         onClose={() => setWorkoutModalOpen(false)}
         profile={profile}
+        selectedDate={selectedDate}
+        todayDate={todayDate}
         initialUser={workoutModalContext.userId}
         initialExercise={workoutModalContext.exercise}
         initialMuscle={workoutModalContext.muscle}
@@ -1090,6 +1123,7 @@ export default function App() {
         open={aiDrawerOpen}
         onClose={() => setAiDrawerOpen(false)}
         profile={profile}
+        selectedDate={selectedDate}
         userA={users.userA}
         userB={users.userB}
         backendUserIds={backendUserIds}

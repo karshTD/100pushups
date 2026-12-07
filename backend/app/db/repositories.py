@@ -471,7 +471,7 @@ def get_workout_sets_by_date_range(
             WHERE ws.user_id = ?
               AND s.session_date >= ?
               AND s.session_date <= ?
-            ORDER BY s.session_number ASC, ws.logged_at ASC;
+            ORDER BY s.session_date ASC, s.session_number ASC, ws.logged_at ASC;
             """,
             (user_id, start_date, end_date),
         ).fetchall()

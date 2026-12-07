@@ -4,6 +4,7 @@ import {
   EXERCISE_CATALOG,
   getExerciseFullLabel,
   normalizeExerciseKey,
+  shiftIsoDate,
 } from '../data/telemetry';
 import type {
   ExerciseCatalogItem,
@@ -20,6 +21,8 @@ interface LogWorkoutModalProps {
   open: boolean;
   onClose: () => void;
   profile: ProfileMode;
+  selectedDate: string;
+  todayDate: string;
   initialUser: UserId;
   initialExercise: ExerciseKey;
   initialMuscle?: MuscleId | null;
@@ -35,6 +38,7 @@ interface LogWorkoutModalProps {
       weight: number;
       reps: number;
       sets: number;
+      session_date: string;
     }
   ) => Promise<void>;
 }
@@ -54,6 +58,8 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
   open,
   onClose,
   profile,
+  selectedDate,
+  todayDate,
   initialUser,
   initialExercise,
   initialMuscle,
@@ -63,6 +69,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
   onLogWorkout,
 }) => {
   const [targetUser, setTargetUser] = useState<UserId>(initialUser);
+  const [sessionDate, setSessionDate] = useState(() => selectedDate || todayDate);
   const [exerciseInput, setExerciseInput] = useState('');
   const [muscle, setMuscle] = useState<MuscleId>('chest');
   const [isBodyweight, setIsBodyweight] = useState(false);
@@ -100,6 +107,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
     const candidateId = profile === 'compare' ? initialUser : profile;
     const userObj = users.find((u) => u.id === candidateId) ?? users[0];
     setTargetUser(userObj.id);
+    setSessionDate(selectedDate || todayDate);
 
     const catalogItem = [...customExercises, ...EXERCISE_CATALOG].find(
       (c) => c.key === initialExercise
@@ -131,7 +139,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
     setShowSuggestions(false);
     setAddedFeedback('');
     setError('');
-  }, [open, profile, initialUser, initialExercise, initialMuscle, users, customExercises]);
+  }, [open, profile, selectedDate, todayDate, initialUser, initialExercise, initialMuscle, users, customExercises]);
 
   const trimmedQuery = exerciseInput.trim();
 
@@ -212,6 +220,7 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
         weight: isBodyweight ? 0 : weight,
         reps,
         sets,
+        session_date: sessionDate,
       });
       onClose();
     } catch (err: unknown) {
@@ -260,6 +269,62 @@ export const LogWorkoutModal: React.FC<LogWorkoutModalProps> = ({
                 ))}
               </select>
             )}
+          </div>
+
+          <div className="min-h-[52px] px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+            <label
+              htmlFor="workout-session-date"
+              className="text-[15px] font-medium text-[var(--text-primary)]"
+            >
+              Date
+            </label>
+            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+              {(() => {
+                const yesterdayDate = shiftIsoDate(todayDate, -1);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setSessionDate(todayDate)}
+                      className={`pressable min-h-[30px] px-2.5 rounded-[8px] text-[12px] font-medium cursor-pointer transition-colors ${
+                        sessionDate === todayDate
+                          ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                          : 'bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setSessionDate(yesterdayDate)}
+                      className={`pressable min-h-[30px] px-2.5 rounded-[8px] text-[12px] font-medium cursor-pointer transition-colors ${
+                        sessionDate === yesterdayDate
+                          ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                          : 'bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Yesterday
+                    </button>
+                  </>
+                );
+              })()}
+              <input
+                id="workout-session-date"
+                type="date"
+                max={todayDate}
+                disabled={isSubmitting}
+                value={sessionDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val && val <= todayDate) {
+                    setSessionDate(val);
+                  }
+                }}
+                className="min-h-[40px] bg-transparent text-right text-[14px] font-mono text-[var(--accent)] font-medium focus:outline-none cursor-pointer"
+              />
+            </div>
           </div>
 
           <div className="px-4 py-3 relative">

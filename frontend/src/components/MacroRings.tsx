@@ -249,8 +249,12 @@ export const MacroRings: React.FC<MacroRingsProps> = ({
   const carbsPct = Math.round((u.carbsHit / Math.max(1, u.carbsTarget)) * 100);
   const fatPct = Math.round((u.fatHit / Math.max(1, u.fatTarget)) * 100);
 
-  const proteinRem = Math.max(0, u.proteinTarget - u.proteinHit);
-  const calorieRem = Math.max(0, u.calorieTarget - u.calorieHit);
+  const proteinDelta = Number((u.proteinHit - u.proteinTarget).toFixed(1));
+  const calorieDelta = Math.round(u.calorieHit - u.calorieTarget);
+  const proteinOver = proteinDelta > 0;
+  const calorieOver = calorieDelta > 0;
+  const proteinRem = Math.max(0, Number((u.proteinTarget - u.proteinHit).toFixed(1)));
+  const calorieRem = Math.max(0, Math.round(u.calorieTarget - u.calorieHit));
 
   return (
     <section className="h-full rounded-[22px] p-5 flex flex-col gap-5 bg-[var(--surface-1)] border border-[var(--separator)]">
@@ -271,7 +275,7 @@ export const MacroRings: React.FC<MacroRingsProps> = ({
                   {userB.calorieHit.toLocaleString()} kcal
                 </span>
               </>
-            ) : (
+            ) : !proteinOver && !calorieOver ? (
               <>
                 <span className="font-medium text-[var(--c-protein)]">
                   {proteinRem}g protein
@@ -281,6 +285,18 @@ export const MacroRings: React.FC<MacroRingsProps> = ({
                   {calorieRem.toLocaleString()} kcal
                 </span>{' '}
                 remaining
+              </>
+            ) : (
+              <>
+                <span className="font-medium text-[var(--c-protein)]">
+                  {proteinOver ? `+${proteinDelta}g protein over` : `${proteinRem}g protein remaining`}
+                </span>{' '}
+                ·{' '}
+                <span className="font-medium text-[var(--c-calories)]">
+                  {calorieOver
+                    ? `+${calorieDelta.toLocaleString()} kcal over`
+                    : `${calorieRem.toLocaleString()} kcal remaining`}
+                </span>
               </>
             )}
           </p>

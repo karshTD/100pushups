@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Search, Sparkles, Trash2 } from 'lucide-react';
-import { toDateKey } from '../data/telemetry';
+import { shiftIsoDate } from '../data/telemetry';
 import {
   parseMealText,
   registerCustomFood,
@@ -17,6 +17,8 @@ interface LogMealModalProps {
   open: boolean;
   onClose: () => void;
   profile: ProfileMode;
+  selectedDate: string;
+  todayDate: string;
   userA: UserTelemetry;
   userB: UserTelemetry;
   onLogMeal: (
@@ -32,6 +34,8 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   open,
   onClose,
   profile,
+  selectedDate,
+  todayDate,
   userA,
   userB,
   onLogMeal,
@@ -39,7 +43,7 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
 }) => {
   const [targetUser, setTargetUser] = useState<UserId>(profile === 'userB' ? 'userB' : 'userA');
   const [mealQuery, setMealQuery] = useState('');
-  const [loggedDate, setLoggedDate] = useState(() => toDateKey(new Date()));
+  const [loggedDate, setLoggedDate] = useState(() => selectedDate);
 
   const [searchResults, setSearchResults] = useState<FoodCatalogItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -68,14 +72,14 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   useEffect(() => {
     if (open) {
       setTargetUser(profile === 'userB' ? 'userB' : 'userA');
-      setLoggedDate(toDateKey(new Date()));
+      setLoggedDate(selectedDate || todayDate);
       setError('');
       setLastAdded(null);
       setParsedItems([]);
       setParseMessage('');
       setCustomFormOpen(false);
     }
-  }, [open, profile]);
+  }, [open, profile, selectedDate, todayDate]);
 
   useEffect(() => {
     if (!open) return;
@@ -304,21 +308,60 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
             />
           </div>
 
-          <div className="min-h-[52px] px-4 py-2 flex items-center justify-between gap-4">
+          <div className="min-h-[52px] px-4 py-2 flex flex-wrap items-center justify-between gap-3">
             <label
               htmlFor="meal-logged-date"
               className="text-[15px] font-medium text-[var(--text-primary)]"
             >
               Date
             </label>
-            <input
-              id="meal-logged-date"
-              type="date"
-              disabled={busy}
-              value={loggedDate}
-              onChange={(e) => setLoggedDate(e.target.value)}
-              className="min-h-[40px] bg-transparent text-right text-[15px] text-[var(--accent)] font-medium focus:outline-none"
-            />
+            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+              {(() => {
+                const yesterdayDate = shiftIsoDate(todayDate, -1);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setLoggedDate(todayDate)}
+                      className={`pressable min-h-[30px] px-2.5 rounded-[8px] text-[12px] font-medium cursor-pointer transition-colors ${
+                        loggedDate === todayDate
+                          ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                          : 'bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setLoggedDate(yesterdayDate)}
+                      className={`pressable min-h-[30px] px-2.5 rounded-[8px] text-[12px] font-medium cursor-pointer transition-colors ${
+                        loggedDate === yesterdayDate
+                          ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                          : 'bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Yesterday
+                    </button>
+                  </>
+                );
+              })()}
+              <input
+                id="meal-logged-date"
+                type="date"
+                max={todayDate}
+                disabled={busy}
+                value={loggedDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val && val <= todayDate) {
+                    setLoggedDate(val);
+                  }
+                }}
+                className="min-h-[40px] bg-transparent text-right text-[14px] font-mono text-[var(--accent)] font-medium focus:outline-none cursor-pointer"
+              />
+            </div>
           </div>
 
           <div className="px-4 py-3 flex flex-col gap-2">
@@ -623,10 +666,10 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
           </div>
         )}
 
-        {/* Today's Totals */}
+        {/* Selected Date Totals */}
         <div className="flex flex-col gap-2">
           <span className="text-[13px] font-medium text-[var(--text-secondary)] px-1">
-            Today&apos;s totals ({activeUser.label})
+            {selectedDate === todayDate ? "Today's totals" : `Totals on ${selectedDate}`} ({activeUser.label})
           </span>
           <div className="rounded-[20px] bg-[var(--surface-1)] overflow-hidden divide-y divide-[var(--separator)]">
             <div className="min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-4">

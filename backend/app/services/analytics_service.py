@@ -10,6 +10,7 @@ from app.db.repositories import (
     get_user,
     get_workout_sets_by_date_range,
 )
+from app.services.food_engine import format_meal_log_row
 from app.services.workout_engine import get_session_history
 
 CORE_MUSCLE_GROUPS: tuple[str, ...] = (
@@ -125,16 +126,37 @@ def _build_muscle_heatmap(
     }
 
 
+def resolve_streak_tier(streak_points: int) -> dict[str, Any]:
+    """Map streak_points to non-linear flame tier metadata."""
+    if streak_points < 20:
+        shade_tier, tier_label, next_tier_label, next_tier_points = 0, "spark", "ember", 20
+    elif streak_points < 60:
+        shade_tier, tier_label, next_tier_label, next_tier_points = 1, "ember", "blaze", 60
+    elif streak_points < 120:
+        shade_tier, tier_label, next_tier_label, next_tier_points = 2, "blaze", "inferno", 120
+    else:
+        shade_tier, tier_label, next_tier_label, next_tier_points = 3, "inferno", None, None
+
+    points_to_next_tier = (
+        max(0, next_tier_points - streak_points) if next_tier_points is not None else 0
+    )
+    return {
+        "shade_tier": shade_tier,
+        "tier_label": tier_label,
+        "next_tier_label": next_tier_label,
+        "next_tier_points": next_tier_points,
+        "points_to_next_tier": points_to_next_tier,
+    }
+
+
 def _build_streak_summary(
     food_logs: list[dict[str, Any]],
     workout_sets: list[dict[str, Any]],
     target_dt: date,
 ) -> dict[str, Any]:
-    active_dates: set[date] = set()
-    for row in food_logs:
-        active_dates.add(date.fromisoformat(str(row["logged_date"])))
-    for row in workout_sets:
-        active_dates.add(date.fromisoformat(str(row["session_date"])))
+    food_dates: set[date] = {date.fromisoformat(str(row["logged_date"])) for row in food_logs}
+    workout_dates: set[date] = {date.fromisoformat(str(row["session_date"])) for row in workout_sets}
+    active_dates = food_dates | workout_dates
 
     active_today = target_dt in active_dates
     yesterday_dt = target_dt - timedelta(days=1)
@@ -144,20 +166,22 @@ def _build_streak_summary(
     elif yesterday_dt in active_dates:
         cursor = yesterday_dt
     else:
+        # 2-day inactivity gap resets both streak_days and streak_points to 0.
         cursor = None
 
     streak_days = 0
+    streak_points = 0
     while cursor is not None and cursor in active_dates:
         streak_days += 1
+        streak_points += (1 if cursor in food_dates else 0) + (1 if cursor in workout_dates else 0)
         cursor -= timedelta(days=1)
 
-    shade_tier = streak_days // 21
-    tier_label = STREAK_TIER_LABELS[min(shade_tier, len(STREAK_TIER_LABELS) - 1)]
+    tier_info = resolve_streak_tier(streak_points)
 
     return {
         "streak_days": streak_days,
-        "shade_tier": shade_tier,
-        "tier_label": tier_label,
+        "streak_points": streak_points,
+        **tier_info,
         "active_today": active_today,
     }
 
@@ -216,6 +240,8 @@ def get_user_analytics(
         date.today().isoformat() if target_date is None else str(target_date).strip()
     )
     target_dt = date.fromisoformat(resolved_target_date)
+    if target_dt > date.today():
+        raise ValueError(f"Future target_date '{resolved_target_date}' is not allowed.")
     window_start_date = (target_dt - timedelta(days=days_window - 1)).isoformat()
 
     day_food_logs = get_food_logs_by_date_range(
@@ -244,7 +270,12 @@ def get_user_analytics(
         db_path=db_path,
     )
 
-    session_history = get_session_history(user_id, db_path=db_path)
+    session_history = get_session_history(
+        user_id,
+        end_date=resolved_target_date,
+        db_path=db_path,
+    )
+    logged_meals = [format_meal_log_row(row) for row in reversed(day_food_logs)]
 
     return {
         "user_id": user_id,
@@ -253,6 +284,7 @@ def get_user_analytics(
         "target_date": resolved_target_date,
         "days_window": days_window,
         "nutrition": _build_nutrition_summary(user, day_food_logs, resolved_target_date),
+        "logged_meals": logged_meals,
         "muscle_heatmap": _build_muscle_heatmap(window_workout_sets),
         "streak": _build_streak_summary(
             all_food_logs_to_target,
@@ -273,7 +305,8 @@ def compare_users(
     resolved_target_date = (
         date.today().isoformat() if target_date is None else str(target_date).strip()
     )
-    date.fromisoformat(resolved_target_date)
+    if date.fromisoformat(resolved_target_date) > date.today():
+        raise ValueError(f"Future target_date '{resolved_target_date}' is not allowed.")
 
     user_a = get_user_analytics(user_id_a, target_date=resolved_target_date, db_path=db_path)
     user_b = get_user_analytics(user_id_b, target_date=resolved_target_date, db_path=db_path)

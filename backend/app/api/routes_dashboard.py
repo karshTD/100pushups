@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException, Query, status
 from pydantic import BaseModel
 
+from app.api.validators import resolve_and_validate_date
 from app.db.repositories import create_user, get_user, list_users, update_user
 from app.services.analytics_service import compare_users, get_user_analytics
 from app.services.gemini_service import generate_coach_summary
@@ -33,6 +34,7 @@ class UserUpdateRequest(BaseModel):
 
 
 class SummaryRequest(BaseModel):
+    date: str | None = None
     target_date: str | None = None
 
 
@@ -127,6 +129,7 @@ def update_user_endpoint(user_id: str, payload: UserUpdateRequest) -> dict[str, 
 @router.get("/dashboard/{user_id}")
 def get_dashboard_endpoint(
     user_id: str,
+    date_param: str | None = Query(default=None, alias="date"),
     target_date: str | None = Query(default=None),
     days_window: int = Query(default=7, ge=1),
 ) -> dict[str, Any]:
@@ -136,10 +139,11 @@ def get_dashboard_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"User '{user_id}' not found.",
         )
+    resolved_date = resolve_and_validate_date(date_param, target_date)
     try:
         return get_user_analytics(
             user_id=user_id,
-            target_date=target_date,
+            target_date=resolved_date,
             days_window=days_window,
         )
     except ValueError as exc:
@@ -150,6 +154,7 @@ def get_dashboard_endpoint(
 def compare_users_endpoint(
     user_a: str = Query(...),
     user_b: str = Query(...),
+    date_param: str | None = Query(default=None, alias="date"),
     target_date: str | None = Query(default=None),
 ) -> dict[str, Any]:
     """Compare two users' telemetry deterministically for a target date."""
@@ -163,11 +168,12 @@ def compare_users_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"User '{user_b}' not found.",
         )
+    resolved_date = resolve_and_validate_date(date_param, target_date)
     try:
         return compare_users(
             user_id_a=user_a,
             user_id_b=user_b,
-            target_date=target_date,
+            target_date=resolved_date,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -176,6 +182,7 @@ def compare_users_endpoint(
 @router.post("/summary/{user_id}")
 def generate_summary_endpoint(
     user_id: str,
+    date_param: str | None = Query(default=None, alias="date"),
     target_date: str | None = Query(default=None),
     payload: SummaryRequest | None = Body(default=None),
 ) -> dict[str, Any]:
@@ -186,11 +193,13 @@ def generate_summary_endpoint(
             detail=f"User '{user_id}' not found.",
         )
 
-    resolved_date = (
-        target_date
-        if target_date is not None
+    query_date = date_param if date_param is not None else target_date
+    body_date = (
+        payload.date
+        if payload is not None and payload.date is not None
         else (payload.target_date if payload is not None else None)
     )
+    resolved_date = resolve_and_validate_date(query_date, body_date)
     try:
         analytics = get_user_analytics(user_id=user_id, target_date=resolved_date)
     except ValueError as exc:

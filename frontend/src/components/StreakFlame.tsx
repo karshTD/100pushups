@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
-import { FLAME_TIERS, type FlameTier, type WeeklyFlameStats } from '../data/telemetry';
+import {
+  resolveStreakTierVisual,
+  STREAK_FLAME_TIERS,
+  type StreakTierVisual,
+  type WeeklyFlameStats,
+} from '../data/telemetry';
 import { BottomSheet } from './AppleControls';
 
 interface FlameSvgProps {
-  tier: FlameTier;
+  tier: StreakTierVisual;
   size: number;
   excited?: boolean;
   tiltDeg?: number;
@@ -62,12 +67,32 @@ export const FlameSvg: React.FC<FlameSvgProps> = ({
   );
 };
 
+export function formatStreakPointsSummary(
+  streakDays: number,
+  streakPoints: number,
+  tierLabel?: string
+): string {
+  const liveTier = resolveStreakTierVisual(tierLabel, streakPoints);
+  const nextTier = STREAK_FLAME_TIERS[liveTier.index + 1] ?? null;
+  if (!nextTier) {
+    return `${streakDays}d · ${streakPoints} pts · Peak Inferno`;
+  }
+  const ptsToNext = Math.max(0, nextTier.minPoints - streakPoints);
+  return `${streakDays}d · ${streakPoints} pts · ${ptsToNext} pts to ${nextTier.label}`;
+}
+
 interface InteractiveStreakFlameProps {
+  streakDays: number;
+  streakPoints: number;
+  tierLabel?: string;
   stats: WeeklyFlameStats;
   compareLabel?: string;
 }
 
 export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
+  streakDays,
+  streakPoints,
+  tierLabel,
   stats,
   compareLabel,
 }) => {
@@ -77,7 +102,22 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [previewTierIdx, setPreviewTierIdx] = useState<number | null>(null);
 
-  const activeTier = previewTierIdx !== null ? FLAME_TIERS[previewTierIdx] : stats.tier;
+  const liveTier = resolveStreakTierVisual(tierLabel, streakPoints);
+  const nextTier = STREAK_FLAME_TIERS[liveTier.index + 1] ?? null;
+  const pointsToNext = nextTier ? Math.max(0, nextTier.minPoints - streakPoints) : 0;
+  const progressToNextPct = nextTier
+    ? Math.min(
+        100,
+        Math.max(
+          0,
+          Math.round(
+            ((streakPoints - liveTier.minPoints) / (nextTier.minPoints - liveTier.minPoints)) * 100
+          )
+        )
+      )
+    : 100;
+  const activeTier = previewTierIdx !== null ? STREAK_FLAME_TIERS[previewTierIdx] : liveTier;
+  const summaryText = formatStreakPointsSummary(streakDays, streakPoints, tierLabel);
 
   const handlePointerMove = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -104,12 +144,12 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
         onMouseEnter={() => setHovered(true)}
         onMouseMove={handlePointerMove}
         onMouseLeave={handleLeave}
-        aria-label={`Weekly flame intensity: ${stats.tier.label} (score ${stats.score}). Tap to inspect weekly flame tiers.`}
-        title={`${stats.tier.label} Flame · Weekly score ${stats.score}`}
+        aria-label={`${liveTier.label} flame: ${summaryText}. Tap to inspect streak tiers.`}
+        title={`${liveTier.label} Flame · ${summaryText}`}
         className="pressable relative min-w-[56px] min-h-[64px] inline-flex items-center justify-center rounded-[16px] cursor-pointer focus-visible:outline-2"
       >
         <FlameSvg
-          tier={stats.tier}
+          tier={liveTier}
           size={50}
           excited={hovered}
           tiltDeg={tiltDeg}
@@ -126,11 +166,11 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
         }}
         title={`${activeTier.label} Flame`}
         subtitle={
-          previewTierIdx !== null && previewTierIdx !== stats.tier.index
-            ? `Previewing stage ${activeTier.index + 1} of 6 · Your live tier is ${stats.tier.label}`
+          previewTierIdx !== null && previewTierIdx !== liveTier.index
+            ? `Previewing tier ${activeTier.index + 1} of 4 · Live: ${liveTier.label} (${streakPoints} pts)`
             : compareLabel
-              ? `${compareLabel} · Weekly score ${stats.score}`
-              : `Stage ${stats.tier.index + 1} of 6 · Weekly score ${stats.score}`
+              ? `${compareLabel} · ${summaryText}`
+              : summaryText
         }
       >
         <div className="flex flex-col gap-5">
@@ -148,12 +188,12 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
             <div className="w-full flex flex-col gap-2">
               <div className="flex items-center justify-between text-[13px] text-[var(--text-secondary)]">
                 <span>
-                  {stats.nextTier
-                    ? `Next: ${stats.nextTier.label} (${stats.nextTier.minScore}+ pts)`
-                    : 'Peak flame reached'}
+                  {nextTier
+                    ? `${pointsToNext} pts to ${nextTier.label} (${nextTier.minPoints}+ pts)`
+                    : 'Peak Inferno flame reached (120+ pts)'}
                 </span>
-                <span className="font-normal text-[var(--c-streak)] tabular-nums">
-                  {stats.progressToNextPct}
+                <span className="font-normal tabular-nums" style={{ color: liveTier.mid }}>
+                  {progressToNextPct}
                   <span className="text-[12px] text-[var(--text-secondary)] ml-0.5">%</span>
                 </span>
               </div>
@@ -161,22 +201,22 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
-                    width: `${stats.progressToNextPct}%`,
-                    backgroundColor: 'var(--c-streak)',
+                    width: `${progressToNextPct}%`,
+                    backgroundColor: liveTier.mid,
                   }}
                 />
               </div>
             </div>
           </div>
 
-          {/* 6-Color Flame Spectrum Selector */}
+          {/* 4-Tier Non-Linear Flame Spectrum Selector */}
           <div className="flex flex-col gap-2">
             <span className="px-1 text-[13px] font-medium text-[var(--text-secondary)]">
-              Flame Progression (tap to preview)
+              Streak Flame Tiers (+1 pt/day, +2 pts dual-log)
             </span>
-            <div className="rounded-[20px] bg-[var(--surface-1)] p-2 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-              {FLAME_TIERS.map((tier) => {
-                const isLive = tier.index === stats.tier.index;
+            <div className="rounded-[20px] bg-[var(--surface-1)] p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {STREAK_FLAME_TIERS.map((tier) => {
+                const isLive = tier.index === liveTier.index;
                 const isSelected = activeTier.index === tier.index;
                 return (
                   <button
@@ -186,7 +226,7 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
                       setPreviewTierIdx(tier.index);
                       setFlareKey((k) => k + 1);
                     }}
-                    className={`pressable min-h-[56px] px-1.5 py-2 rounded-[12px] flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`pressable min-h-[64px] px-2 py-2 rounded-[12px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
                       isSelected ? 'bg-[var(--surface-2)]' : 'hover:bg-[var(--surface-2)]/60'
                     }`}
                   >
@@ -195,11 +235,15 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
                       style={{ backgroundColor: tier.mid }}
                     />
                     <span className="text-[12px] leading-[14px] font-medium text-[var(--text-primary)] text-center">
-                      {tier.label.split(' ')[0]}
+                      {tier.label}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                      {tier.minPoints}+ pts
                     </span>
                     {isLive && (
                       <span
-                        className="w-1.5 h-1.5 rounded-full bg-[var(--c-streak)]"
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: tier.mid }}
                         aria-label="Current tier"
                       />
                     )}
@@ -209,12 +253,25 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
             </div>
           </div>
 
-          {/* Weekly Stats Breakdown (Apple Grouped Inset List) */}
+          {/* Streak & Weekly Stats Breakdown */}
           <div className="flex flex-col gap-2">
             <span className="px-1 text-[13px] font-medium text-[var(--text-secondary)]">
-              Weekly Stats Driving Flame
+              Streak &amp; Training Breakdown
             </span>
             <div className="rounded-[20px] bg-[var(--surface-1)] divide-y divide-[var(--separator)]">
+              <div className="px-4 min-h-[48px] flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-secondary)]">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: liveTier.mid }}
+                    aria-hidden="true"
+                  />
+                  Active Streak
+                </span>
+                <span className="text-[15px] font-medium text-[var(--text-primary)] tabular-nums">
+                  {streakDays}d · {streakPoints} pts
+                </span>
+              </div>
               <div className="px-4 min-h-[48px] flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-secondary)]">
                   <span className="w-2 h-2 rounded-full bg-[var(--c-volume)]" aria-hidden="true" />
@@ -242,18 +299,6 @@ export const InteractiveStreakFlame: React.FC<InteractiveStreakFlameProps> = ({
                 <span className="text-[15px] font-normal text-[var(--text-primary)] tabular-nums">
                   {stats.weeklySessions}{' '}
                   <span className="text-[12px] text-[var(--text-secondary)]">/ 7</span>
-                </span>
-              </div>
-              <div className="px-4 min-h-[48px] flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-[15px] text-[var(--text-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-[var(--c-streak)]" aria-hidden="true" />
-                  Weekly Flame Score
-                </span>
-                <span className="text-[15px] font-medium text-[var(--c-streak)] tabular-nums">
-                  {stats.score}
-                  <span className="text-[12px] font-normal text-[var(--text-secondary)] ml-1">
-                    pts
-                  </span>
                 </span>
               </div>
             </div>

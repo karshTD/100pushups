@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 from dotenv import load_dotenv
@@ -15,8 +16,13 @@ from app.services.food_engine import search_foods
 load_dotenv(BASE_DIR / ".env")
 load_dotenv()
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+)
 _PLACEHOLDER_KEYS = {"", "your_gemini_api_key_here"}
+_GEMINI_TIMEOUT_MS = 20000
 
 
 class ParsedMealItem(BaseModel):
@@ -54,10 +60,138 @@ def _build_client(api_key: str) -> genai.Client:
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
-            timeout=8000,
+            timeout=_GEMINI_TIMEOUT_MS,
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
+
+
+def _generate_with_model_fallback(
+    client: genai.Client,
+    primary_model: str,
+    contents: str,
+    config: types.GenerateContentConfig,
+) -> Any:
+    """Try primary_model first, falling back to reliable lite models on quota/availability errors."""
+    candidates: list[str] = []
+    for candidate in (primary_model, *FALLBACK_GEMINI_MODELS):
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
+
+    last_exc: Exception | None = None
+    for candidate in candidates:
+        try:
+            return client.models.generate_content(
+                model=candidate,
+                contents=contents,
+                config=config,
+            )
+        except Exception as exc:
+            last_exc = exc
+    assert last_exc is not None
+    raise last_exc
+
+
+_UNIT_ALIASES: dict[str, str] = {
+    "g": "g",
+    "gm": "g",
+    "gms": "g",
+    "gram": "g",
+    "grams": "g",
+    "ml": "ml",
+    "l": "ml",
+    "piece": "piece",
+    "pieces": "piece",
+    "pc": "piece",
+    "pcs": "piece",
+    "serving": "serving",
+    "servings": "serving",
+    "scoop": "serving",
+    "scoops": "serving",
+    "cup": "serving",
+    "cups": "serving",
+    "glass": "serving",
+    "glasses": "serving",
+}
+
+
+def _fallback_parse_meal_entries(raw_text: str) -> list[ParsedMealItem]:
+    """Deterministic regex extraction when Gemini is unconfigured or unavailable."""
+    chunks = re.split(r"(?:,|\band\b|\+|&|\n)+", raw_text.strip(), flags=re.IGNORECASE)
+    entries: list[ParsedMealItem] = []
+    pattern = re.compile(
+        r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s+(.+?)\s*$"
+    )
+    for chunk in chunks:
+        text = chunk.strip()
+        if not text:
+            continue
+        match = pattern.match(text)
+        if match:
+            qty = float(match.group(1))
+            raw_unit = (match.group(2) or "").lower()
+            rest = match.group(3).strip()
+            if raw_unit in _UNIT_ALIASES:
+                unit = _UNIT_ALIASES[raw_unit]
+                if raw_unit == "l":
+                    qty *= 1000.0
+                item_name = rest
+            else:
+                unit = "piece"
+                item_name = f"{match.group(2)} {rest}".strip() if match.group(2) else rest
+            if qty > 0 and item_name:
+                entries.append(ParsedMealItem(item=item_name, quantity=qty, unit=unit))
+        else:
+            entries.append(ParsedMealItem(item=text, quantity=1.0, unit="serving"))
+    return entries
+
+
+def _resolve_parsed_items(entries: list[ParsedMealItem]) -> list[dict[str, Any]]:
+    resolved_items: list[dict[str, Any]] = []
+    for entry in entries:
+        item_name = entry.item.strip()
+        qty = float(entry.quantity)
+        if not item_name or qty <= 0:
+            continue
+        matches = search_foods(item_name, limit=3)
+        if matches:
+            top = matches[0]
+            resolved_items.append(
+                {
+                    "item": item_name,
+                    "quantity": qty,
+                    "unit": entry.unit.strip(),
+                    "matched": True,
+                    "food_id": top["food_id"],
+                    "name": top["name"],
+                    "base_unit": top["base_unit"],
+                    "base_amount": float(top["base_amount"]),
+                    "candidates": [
+                        {
+                            "food_id": candidate["food_id"],
+                            "name": candidate["name"],
+                            "base_unit": candidate["base_unit"],
+                            "base_amount": float(candidate["base_amount"]),
+                        }
+                        for candidate in matches
+                    ],
+                }
+            )
+        else:
+            resolved_items.append(
+                {
+                    "item": item_name,
+                    "quantity": qty,
+                    "unit": entry.unit.strip(),
+                    "matched": False,
+                    "food_id": None,
+                    "name": None,
+                    "base_unit": None,
+                    "base_amount": None,
+                    "candidates": [],
+                }
+            )
+    return resolved_items
 
 
 def _build_fallback_summary(analytics_payload: dict[str, Any]) -> dict[str, Any]:
@@ -132,20 +266,24 @@ def parse_meal_text(raw_text: str) -> dict[str, Any]:
 
     api_key, model = _get_gemini_config()
     if not api_key:
+        fallback_items = _resolve_parsed_items(_fallback_parse_meal_entries(raw_text))
         return {
-            "items": [],
+            "items": fallback_items,
             "fallback": True,
-            "message": "AI meal parser unavailable; use direct catalog search.",
+            "message": "AI meal parser offline; matched locally from catalog.",
         }
 
     try:
         client = _build_client(api_key)
-        response = client.models.generate_content(
-            model=model,
+        response = _generate_with_model_fallback(
+            client,
+            model,
             contents=raw_text.strip(),
             config=types.GenerateContentConfig(
                 system_instruction=(
                     "Extract food items, numeric quantities, and units from the user's meal text. "
+                    "Normalize units to g, ml, piece, or serving (e.g. convert kg to g, L/liters to ml, "
+                    "and standard glass/cup liquids to ml such as 1 glass = 250 ml). "
                     "Return only the structured food entities. Never calculate or estimate calories, "
                     "protein, carbs, fat, or totals."
                 ),
@@ -164,61 +302,17 @@ def parse_meal_text(raw_text: str) -> dict[str, Any]:
         elif not isinstance(parsed, ParsedMealResponse):
             parsed = ParsedMealResponse.model_validate(parsed)
 
-        resolved_items: list[dict[str, Any]] = []
-        for entry in parsed.items:
-            item_name = entry.item.strip()
-            qty = float(entry.quantity)
-            if not item_name or qty <= 0:
-                continue
-            matches = search_foods(item_name, limit=3)
-            if matches:
-                top = matches[0]
-                resolved_items.append(
-                    {
-                        "item": item_name,
-                        "quantity": float(entry.quantity),
-                        "unit": entry.unit.strip(),
-                        "matched": True,
-                        "food_id": top["food_id"],
-                        "name": top["name"],
-                        "base_unit": top["base_unit"],
-                        "base_amount": float(top["base_amount"]),
-                        "candidates": [
-                            {
-                                "food_id": candidate["food_id"],
-                                "name": candidate["name"],
-                                "base_unit": candidate["base_unit"],
-                                "base_amount": float(candidate["base_amount"]),
-                            }
-                            for candidate in matches
-                        ],
-                    }
-                )
-            else:
-                resolved_items.append(
-                    {
-                        "item": item_name,
-                        "quantity": float(entry.quantity),
-                        "unit": entry.unit.strip(),
-                        "matched": False,
-                        "food_id": None,
-                        "name": None,
-                        "base_unit": None,
-                        "base_amount": None,
-                        "candidates": [],
-                    }
-                )
-
         return {
-            "items": resolved_items,
+            "items": _resolve_parsed_items(parsed.items),
             "fallback": False,
             "message": None,
         }
     except Exception:
+        fallback_items = _resolve_parsed_items(_fallback_parse_meal_entries(raw_text))
         return {
-            "items": [],
+            "items": fallback_items,
             "fallback": True,
-            "message": "AI meal parser unavailable; use direct catalog search.",
+            "message": "AI meal parser unavailable; matched locally from catalog.",
         }
 
 
@@ -248,8 +342,9 @@ def generate_coach_summary(analytics_payload: dict[str, Any]) -> dict[str, Any]:
             },
         }
         payload_json = json.dumps(compact_payload, ensure_ascii=False)
-        response = client.models.generate_content(
-            model=model,
+        response = _generate_with_model_fallback(
+            client,
+            model,
             contents=(
                 "Format the following pre-computed fitness telemetry JSON into a concise "
                 "Markdown status table (Calories, Protein, Streak, Top Muscle Focus) and "

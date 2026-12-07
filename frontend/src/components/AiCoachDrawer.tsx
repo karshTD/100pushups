@@ -10,6 +10,7 @@ interface AiCoachDrawerProps {
   open: boolean;
   onClose: () => void;
   profile: ProfileMode;
+  selectedDate: string;
   userA: UserTelemetry;
   userB: UserTelemetry;
   backendUserIds: Record<UserId, string>;
@@ -53,6 +54,7 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
   open,
   onClose,
   profile,
+  selectedDate,
   userA,
   userB,
   backendUserIds,
@@ -86,7 +88,7 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
       try {
         const result = await generateSummary(
           backendUserIds[slot],
-          undefined,
+          selectedDate,
           controller.signal
         );
         if (controller.signal.aborted) return;
@@ -105,7 +107,7 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
         }
       }
     },
-    [backendUserIds, summaryOwner]
+    [backendUserIds, selectedDate, summaryOwner]
   );
 
   useEffect(() => {
