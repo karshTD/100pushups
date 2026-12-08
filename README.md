@@ -139,7 +139,7 @@ Open `http://localhost:3000`. Vite proxies `/api/*` and `/health` to `http://127
   npm run build
   ```
 
-## Optional Tailscale Sharing
+## Optional Tailscale Sharing 
 
 Vite binds `host: true` so devices on your Tailnet can connect directly or via `tailscale serve` (with `/api` proxied seamlessly to `127.0.0.1:8000` and `*.ts.net` CORS enabled in FastAPI):
 
