@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Globe, Loader2, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { shiftIsoDate } from '../data/telemetry';
 import {
   getMeals,
+  lookupFoodOnWeb,
   parseMealText,
   registerCustomFood,
   searchFoods,
@@ -31,6 +32,17 @@ interface LogMealModalProps {
 }
 
 const BASE_UNIT_OPTIONS = ['g', 'ml', 'piece', 'serving'] as const;
+
+interface WebLookupDraft {
+  food_name: string;
+  base_amount: string;
+  base_unit: 'g' | 'ml' | 'piece' | 'serving';
+  calories: string;
+  protein_g: string;
+  carbs_g: string;
+  fat_g: string;
+  preparation_note: string;
+}
 
 export const LogMealModal: React.FC<LogMealModalProps> = ({
   open,
@@ -69,6 +81,10 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   const [customFat, setCustomFat] = useState('0');
   const [isRegisteringCustom, setIsRegisteringCustom] = useState(false);
 
+  const [isLookingUpWeb, setIsLookingUpWeb] = useState(false);
+  const [isSavingLookup, setIsSavingLookup] = useState(false);
+  const [webLookupDraft, setWebLookupDraft] = useState<WebLookupDraft | null>(null);
+
   const [lastAdded, setLastAdded] = useState<LoggedMealResponse | null>(null);
   const [error, setError] = useState('');
 
@@ -88,6 +104,9 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
       setParsedItems([]);
       setParseMessage('');
       setCustomFormOpen(false);
+      setWebLookupDraft(null);
+      setIsLookingUpWeb(false);
+      setIsSavingLookup(false);
     }
     if (!open) {
       openRef.current = false;
@@ -158,7 +177,7 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
   }, [open, mealQuery]);
 
   const activeUser = targetUser === 'userB' ? userB : userA;
-  const busy = isParsing || isSubmitting || isRegisteringCustom;
+  const busy = isParsing || isSubmitting || isRegisteringCustom || isLookingUpWeb || isSavingLookup;
 
   const selectCatalogItem = (item: FoodCatalogItem, suggestedQty?: number) => {
     setSelectedFood(item);
@@ -181,6 +200,111 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
     setCustomFat('0');
     setCustomFormOpen(true);
     setError('');
+  };
+
+  const handleWebLookup = async (rawQuery?: string) => {
+    const query = (rawQuery ?? mealQuery).trim();
+    if (query.length < 2) {
+      setError('Enter a food name to look up on the web (e.g. "sattu paratha").');
+      return;
+    }
+    if (query.length > 120) {
+      setError('Web lookup query must be 120 characters or fewer.');
+      return;
+    }
+
+    setError('');
+    setCustomFormOpen(false);
+    setWebLookupDraft(null);
+    setIsLookingUpWeb(true);
+    try {
+      const result = await lookupFoodOnWeb(query);
+      const safeUnit = BASE_UNIT_OPTIONS.includes(result.base_unit) ? result.base_unit : 'g';
+      setWebLookupDraft({
+        food_name: result.food_name,
+        base_amount: String(result.base_amount),
+        base_unit: safeUnit,
+        calories: String(result.calories),
+        protein_g: String(result.protein_g),
+        carbs_g: String(result.carbs_g),
+        fat_g: String(result.fat_g),
+        preparation_note: result.preparation_note || '',
+      });
+    } catch (err: unknown) {
+      openCustomRegistration(query);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Web food lookup failed. Fill in the custom food form manually.'
+      );
+    } finally {
+      setIsLookingUpWeb(false);
+    }
+  };
+
+  const handleSaveLookupToCatalog = async () => {
+    if (!webLookupDraft) return;
+    const name = webLookupDraft.food_name.trim();
+    const baseAmount = Number(webLookupDraft.base_amount);
+    const caloriesRaw = webLookupDraft.calories.trim();
+    const proteinRaw = webLookupDraft.protein_g.trim();
+    const carbsRaw = webLookupDraft.carbs_g.trim();
+    const fatRaw = webLookupDraft.fat_g.trim();
+    const calories = Number(caloriesRaw);
+    const protein = Number(proteinRaw);
+    const carbs = carbsRaw === '' ? 0 : Number(carbsRaw);
+    const fat = fatRaw === '' ? 0 : Number(fatRaw);
+
+    if (!name) {
+      setError('Food name is required before saving to catalog.');
+      return;
+    }
+    if (!Number.isFinite(baseAmount) || baseAmount <= 0) {
+      setError('Base amount must be greater than 0.');
+      return;
+    }
+    if (caloriesRaw === '' || proteinRaw === '') {
+      setError('Calories and protein are required before saving to catalog.');
+      return;
+    }
+    if (
+      !Number.isFinite(calories) ||
+      calories < 0 ||
+      !Number.isFinite(protein) ||
+      protein < 0 ||
+      !Number.isFinite(carbs) ||
+      carbs < 0 ||
+      !Number.isFinite(fat) ||
+      fat < 0
+    ) {
+      setError('Calories, protein, carbs, and fat must be non-negative numbers.');
+      return;
+    }
+
+    setError('');
+    setIsSavingLookup(true);
+    try {
+      const created = await registerCustomFood({
+        name,
+        base_unit: webLookupDraft.base_unit,
+        base_amount: baseAmount,
+        calories_per_base: calories,
+        protein_per_base_g: protein,
+        carbs_per_base_g: carbs,
+        fat_per_base_g: fat,
+        priority: 1,
+        source: 'web_lookup',
+      });
+      setSearchResults((prev) => [created, ...prev.filter((p) => p.food_id !== created.food_id)]);
+      setWebLookupDraft(null);
+      selectCatalogItem(created, created.base_amount);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to save looked-up food to catalog.'
+      );
+    } finally {
+      setIsSavingLookup(false);
+    }
   };
 
   const handleAiParse = async () => {
@@ -505,18 +629,34 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
         {/* Catalog Search Results */}
         {mealQuery.trim().length >= 2 && (
           <div className="flex flex-col gap-2">
-            <div className="px-1 flex items-center justify-between gap-2">
+            <div className="px-1 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[13px] font-medium text-[var(--text-secondary)]">
                 {isSearching ? 'Searching catalog...' : `Catalog matches (${searchResults.length})`}
               </span>
-              <button
-                type="button"
-                onClick={() => openCustomRegistration(mealQuery.trim())}
-                className="pressable text-[13px] font-medium text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Custom Food</span>
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleWebLookup(mealQuery.trim())}
+                  className="pressable text-[13px] font-medium text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                >
+                  {isLookingUpWeb ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{isLookingUpWeb ? 'Looking up...' : 'Look up on web'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openCustomRegistration(mealQuery.trim())}
+                  className="pressable text-[13px] font-medium text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Custom Food</span>
+                </button>
+              </div>
             </div>
             {searchResults.length > 0 ? (
               <div className="max-h-48 overflow-y-auto rounded-[20px] bg-[var(--surface-1)] divide-y divide-[var(--separator)]">
@@ -557,20 +697,246 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
               </div>
             ) : (
               !isSearching && (
-                <div className="rounded-[16px] bg-[var(--surface-1)] px-4 py-3 flex items-center justify-between gap-3">
+                <div className="rounded-[16px] bg-[var(--surface-1)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                   <span className="text-[13px] text-[var(--text-secondary)]">
                     No catalog match for &ldquo;{mealQuery.trim()}&rdquo;.
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => openCustomRegistration(mealQuery.trim())}
-                    className="pressable min-h-[36px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[13px] font-semibold text-[var(--accent)] cursor-pointer shrink-0"
-                  >
-                    Register Custom
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleWebLookup(mealQuery.trim())}
+                      className="pressable min-h-[36px] px-3 rounded-[10px] bg-[var(--accent)] text-[var(--accent-on)] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-45"
+                    >
+                      {isLookingUpWeb ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{isLookingUpWeb ? 'Looking up...' : 'Look up on web'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openCustomRegistration(mealQuery.trim())}
+                      className="pressable min-h-[36px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[13px] font-semibold text-[var(--accent)] cursor-pointer shrink-0 disabled:opacity-45"
+                    >
+                      Register Custom
+                    </button>
+                  </div>
                 </div>
               )
             )}
+          </div>
+        )}
+
+        {/* Web Lookup Editable Card */}
+        {webLookupDraft && (
+          <div
+            data-testid="web-lookup-preview"
+            className="rounded-[20px] bg-[var(--surface-1)] border border-[var(--separator)] p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
+              <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                Nutrition Facts
+              </span>
+            </div>
+
+            {webLookupDraft.preparation_note && (
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                {webLookupDraft.preparation_note}
+              </p>
+            )}
+
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="lookup-food-name"
+                className="text-[12px] font-medium text-[var(--text-secondary)]"
+              >
+                Food Name
+              </label>
+              <input
+                id="lookup-food-name"
+                type="text"
+                disabled={isSavingLookup}
+                value={webLookupDraft.food_name}
+                onChange={(e) =>
+                  setWebLookupDraft((prev) =>
+                    prev ? { ...prev, food_name: e.target.value } : prev
+                  )
+                }
+                className="w-full min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="lookup-base-amount"
+                  className="text-[12px] font-medium text-[var(--text-secondary)]"
+                >
+                  Base Amount
+                </label>
+                <input
+                  id="lookup-base-amount"
+                  type="number"
+                  step="any"
+                  min="0.1"
+                  disabled={isSavingLookup}
+                  value={webLookupDraft.base_amount}
+                  onChange={(e) =>
+                    setWebLookupDraft((prev) =>
+                      prev ? { ...prev, base_amount: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="lookup-base-unit"
+                  className="text-[12px] font-medium text-[var(--text-secondary)]"
+                >
+                  Base Unit
+                </label>
+                <select
+                  id="lookup-base-unit"
+                  disabled={isSavingLookup}
+                  value={webLookupDraft.base_unit}
+                  onChange={(e) =>
+                    setWebLookupDraft((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            base_unit: e.target.value as WebLookupDraft['base_unit'],
+                          }
+                        : prev
+                    )
+                  }
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] focus:outline-none"
+                >
+                  {BASE_UNIT_OPTIONS.map((unit) => (
+                    <option key={unit} value={unit}>
+                      {unit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="lookup-calories"
+                  className="text-[12px] font-medium text-[var(--text-secondary)]"
+                >
+                  Calories (kcal)
+                </label>
+                <input
+                  id="lookup-calories"
+                  type="number"
+                  step="any"
+                  min="0"
+                  disabled={isSavingLookup}
+                  value={webLookupDraft.calories}
+                  onChange={(e) =>
+                    setWebLookupDraft((prev) =>
+                      prev ? { ...prev, calories: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="lookup-protein"
+                  className="text-[12px] font-medium text-[var(--text-secondary)]"
+                >
+                  Protein (g)
+                </label>
+                <input
+                  id="lookup-protein"
+                  type="number"
+                  step="any"
+                  min="0"
+                  disabled={isSavingLookup}
+                  value={webLookupDraft.protein_g}
+                  onChange={(e) =>
+                    setWebLookupDraft((prev) =>
+                      prev ? { ...prev, protein_g: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="lookup-carbs"
+                  className="text-[12px] font-medium text-[var(--text-secondary)]"
+                >
+                  Carbs (g)
+                </label>
+                <input
+                  id="lookup-carbs"
+                  type="number"
+                  step="any"
+                  min="0"
+                  disabled={isSavingLookup}
+                  value={webLookupDraft.carbs_g}
+                  onChange={(e) =>
+                    setWebLookupDraft((prev) =>
+                      prev ? { ...prev, carbs_g: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="lookup-fat"
+                  className="text-[12px] font-medium text-[var(--text-secondary)]"
+                >
+                  Fat (g)
+                </label>
+                <input
+                  id="lookup-fat"
+                  type="number"
+                  step="any"
+                  min="0"
+                  disabled={isSavingLookup}
+                  value={webLookupDraft.fat_g}
+                  onChange={(e) =>
+                    setWebLookupDraft((prev) =>
+                      prev ? { ...prev, fat_g: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[var(--surface-2)] text-[15px] text-[var(--text-primary)] tabular-nums focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isSavingLookup}
+                onClick={() => void handleSaveLookupToCatalog()}
+                className="pressable flex-1 min-h-[44px] rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isSavingLookup && (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                )}
+                <span>{isSavingLookup ? 'Saving...' : 'Save to Catalog'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSavingLookup}
+                onClick={() => {
+                  setWebLookupDraft(null);
+                  setError('');
+                }}
+                className="pressable min-h-[44px] px-4 rounded-[12px] bg-[var(--surface-2)] text-[14px] font-semibold text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -852,7 +1218,7 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
         {/* Primary Submit Action */}
         <button
           type="submit"
-          disabled={busy || (!selectedFood && searchResults.length === 0)}
+          disabled={busy || Boolean(webLookupDraft) || (!selectedFood && searchResults.length === 0)}
           className="pressable w-full min-h-[52px] rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
         >
           {isSubmitting ? (

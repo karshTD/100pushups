@@ -56,6 +56,7 @@ const MUSCLE_OPTIONS: { id: MuscleId; label: string }[] = [
   { id: 'core', label: 'Core' },
   { id: 'quads', label: 'Quads' },
   { id: 'hamstrings', label: 'Hamstrings' },
+  { id: 'calves', label: 'Calves' },
 ];
 
 interface CompactRow {

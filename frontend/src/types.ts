@@ -17,7 +17,8 @@ export type MuscleId =
   | 'back'
   | 'core'
   | 'quads'
-  | 'hamstrings';
+  | 'hamstrings'
+  | 'calves';
 
 export interface ExerciseCatalogItem {
   key: ExerciseKey;

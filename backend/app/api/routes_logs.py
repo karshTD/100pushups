@@ -3,17 +3,24 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.validators import resolve_and_validate_date
 from app.db.repositories import delete_food_log, get_food_by_id, get_user
 from app.services.food_engine import (
+    DuplicateFoodError,
     get_user_meals,
     log_meal_item,
     register_custom_food,
     search_foods,
 )
-from app.services.gemini_service import parse_meal_text
+from app.services.gemini_service import (
+    MAX_FOOD_LOOKUP_QUERY_LEN,
+    FoodLookupResponseError,
+    FoodLookupUnavailableError,
+    lookup_food_on_web,
+    parse_meal_text,
+)
 from app.services.workout_engine import get_session_history, log_workout_session
 
 router = APIRouter(tags=["logs"])
@@ -29,6 +36,21 @@ class CustomFoodCreateRequest(BaseModel):
     fat_per_base_g: float = 0.0
     aliases: list[str] | None = None
     priority: int = 1
+    source: str = "CUSTOM_USER"
+
+
+class FoodLookupRequest(BaseModel):
+    query: str
+
+    @field_validator("query")
+    @classmethod
+    def validate_query(cls, value: str) -> str:
+        cleaned = " ".join(value.strip().split())
+        if not cleaned:
+            raise ValueError("query must be a non-empty string.")
+        if len(cleaned) > MAX_FOOD_LOOKUP_QUERY_LEN:
+            raise ValueError(f"query must be {MAX_FOOD_LOOKUP_QUERY_LEN} characters or fewer.")
+        return cleaned
 
 
 class MealParseRequest(BaseModel):
@@ -67,6 +89,28 @@ def search_foods_endpoint(
     return search_foods(q, limit=limit)
 
 
+@router.post("/foods/lookup")
+def lookup_food_endpoint(payload: FoodLookupRequest) -> dict[str, Any]:
+    """Preview search-grounded nutrition facts without mutating food_catalog or food_logs."""
+    try:
+        return lookup_food_on_web(payload.query)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except FoodLookupUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except FoodLookupResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+
 @router.post("/catalog/custom", status_code=status.HTTP_201_CREATED)
 def register_custom_food_endpoint(payload: CustomFoodCreateRequest) -> dict[str, Any]:
     """Register an unknown food item as a priority=1 custom staple."""
@@ -81,7 +125,10 @@ def register_custom_food_endpoint(payload: CustomFoodCreateRequest) -> dict[str,
             fat_per_base_g=payload.fat_per_base_g,
             aliases=payload.aliases,
             priority=payload.priority,
+            source=payload.source,
         )
+    except DuplicateFoodError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

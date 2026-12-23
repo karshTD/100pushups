@@ -100,6 +100,7 @@ function createEmptyTelemetry(template: UserTelemetry): UserTelemetry {
       core: { name: 'Core', hits: 0, last: 'Not yet' },
       quads: { name: 'Quads', hits: 0, last: 'Not yet' },
       hamstrings: { name: 'Hamstrings', hits: 0, last: 'Not yet' },
+      calves: { name: 'Calves', hits: 0, last: 'Not yet' },
     },
     exerciseLabels: {},
     progression: {},
@@ -211,6 +212,7 @@ function mapMuscleHeatmap(
                 core: true,
                 quads: true,
                 hamstrings: true,
+                calves: true,
               }
             ? [group as MuscleId]
             : [];
@@ -246,6 +248,7 @@ function mapMuscleHeatmap(
       'Hamstrings',
       (heatmap.hamstrings?.hits ?? 0) + legsHits
     ),
+    calves: resolveStatus('calves', 'Calves', heatmap.calves?.hits ?? 0),
   };
 }
 

@@ -165,6 +165,25 @@ export interface CustomFoodCreatePayload {
   fat_per_base_g?: number;
   aliases?: string[];
   priority?: number;
+  source?: 'CUSTOM_USER' | 'web_lookup';
+}
+
+export interface WebFoodLookupSource {
+  title: string;
+  url: string;
+}
+
+export interface WebFoodLookupResult {
+  food_name: string;
+  base_amount: number;
+  base_unit: 'g' | 'ml' | 'piece' | 'serving';
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  preparation_note: string;
+  confidence: 'low' | 'medium' | 'high';
+  sources: WebFoodLookupSource[];
 }
 
 export interface ParsedMealCandidate {
@@ -385,6 +404,13 @@ export function searchFoods(query: string, limit = 10): Promise<FoodCatalogItem[
       limit,
     })
   );
+}
+
+export function lookupFoodOnWeb(query: string): Promise<WebFoodLookupResult> {
+  return apiRequest<WebFoodLookupResult>(buildUrl('/api/foods/lookup'), {
+    method: 'POST',
+    body: JSON.stringify({query}),
+  });
 }
 
 export function registerCustomFood(payload: CustomFoodCreatePayload): Promise<FoodCatalogItem> {

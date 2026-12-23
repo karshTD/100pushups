@@ -11,12 +11,17 @@ from typing import Any
 from app.config import DB_PATH
 from app.db.repositories import (
     get_food_by_id,
+    get_food_by_name,
     get_food_logs_by_date_range,
     get_user,
     insert_food_log,
     search_food_catalog,
     upsert_catalog_item,
 )
+
+
+class DuplicateFoodError(ValueError):
+    """Raised when registering a custom food whose exact name already exists."""
 from app.services.macro_utils import fallback_macro_g
 
 # Canonical unit aliases for deterministic meal logging.
@@ -440,6 +445,12 @@ def get_user_meals(
     return [format_meal_log_row(row) for row in reversed(rows)]
 
 
+_ALLOWED_CUSTOM_SOURCES: dict[str, str] = {
+    "custom_user": "CUSTOM_USER",
+    "web_lookup": "web_lookup",
+}
+
+
 def register_custom_food(
     name: str,
     base_unit: str,
@@ -450,10 +461,11 @@ def register_custom_food(
     fat_per_base_g: float = 0.0,
     aliases: list[str] | None = None,
     priority: int = 1,
+    source: str = "CUSTOM_USER",
     db_path: Path = DB_PATH,
 ) -> dict[str, Any]:
     """Validate and persist a custom food staple into food_catalog with safe ID generation."""
-    cleaned_name = str(name or "").strip()
+    cleaned_name = " ".join(str(name or "").strip().split())
     if not cleaned_name:
         raise ValueError("name must be a non-empty string.")
 
@@ -471,6 +483,17 @@ def register_custom_food(
 
     if isinstance(priority, bool) or not isinstance(priority, int):
         raise ValueError("priority must be an integer.")
+
+    raw_source = str(source or "CUSTOM_USER").strip().lower()
+    if raw_source not in _ALLOWED_CUSTOM_SOURCES:
+        raise ValueError("source must be one of CUSTOM_USER, web_lookup.")
+    validated_source = _ALLOWED_CUSTOM_SOURCES[raw_source]
+
+    existing = get_food_by_name(cleaned_name, db_path=db_path)
+    if existing is not None:
+        raise DuplicateFoodError(
+            f"Food '{existing['name']}' already exists in the catalog."
+        )
 
     cleaned_aliases: list[str] = []
     seen_aliases: set[str] = set()
@@ -496,7 +519,7 @@ def register_custom_food(
             "protein_per_base_g": validated_protein,
             "carbs_per_base_g": validated_carbs,
             "fat_per_base_g": validated_fat,
-            "source": "CUSTOM_USER",
+            "source": validated_source,
             "priority": priority,
         },
         db_path=db_path,

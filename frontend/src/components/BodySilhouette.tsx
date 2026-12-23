@@ -281,6 +281,18 @@ const SingleSilhouetteSVG: React.FC<SingleSilhouetteProps> = ({
               fillOpacity="0.92"
             />
           </g>
+          <g {...bindZone('calves')}>
+            <path
+              d="M 84 268 C 92 265, 102 266, 107 272 C 107 290, 105 306, 101 320 C 95 322, 89 320, 86 312 C 82 298, 81 282, 84 268 Z"
+              fill={fillFor('calves')}
+              fillOpacity="0.92"
+            />
+            <path
+              d="M 156 268 C 148 265, 138 266, 133 272 C 133 290, 135 306, 139 320 C 145 322, 151 320, 154 312 C 158 298, 159 282, 156 268 Z"
+              fill={fillFor('calves')}
+              fillOpacity="0.92"
+            />
+          </g>
         </>
       ) : (
         <>
@@ -324,6 +336,18 @@ const SingleSilhouetteSVG: React.FC<SingleSilhouetteProps> = ({
             <path
               d="M 152 194 C 143 192, 132 195, 126 202 C 128 222, 131 240, 134 254 C 141 257, 148 255, 152 250 C 154 232, 154 212, 152 194 Z"
               fill={fillFor('hamstrings')}
+              fillOpacity="0.92"
+            />
+          </g>
+          <g {...bindZone('calves')}>
+            <path
+              d="M 88 265 C 94 263, 102 264, 106 269 C 106 286, 104 303, 101 317 C 96 319, 92 317, 89 309 C 86 296, 86 280, 88 265 Z"
+              fill={fillFor('calves')}
+              fillOpacity="0.92"
+            />
+            <path
+              d="M 152 265 C 146 263, 138 264, 134 269 C 134 286, 136 303, 139 317 C 144 319, 148 317, 151 309 C 154 296, 154 280, 152 265 Z"
+              fill={fillFor('calves')}
               fillOpacity="0.92"
             />
           </g>

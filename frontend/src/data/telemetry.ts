@@ -151,6 +151,11 @@ export const EXERCISE_CATALOG: ExerciseCatalogItem[] = [
   { key: 'romanian_deadlift', label: 'Romanian Deadlift', shortLabel: 'RDL', muscle: 'hamstrings' },
   { key: 'leg_curl', label: 'Seated Leg Curl', shortLabel: 'Leg Curl', muscle: 'hamstrings' },
   { key: 'hip_thrust', label: 'Hip Thrust', shortLabel: 'Hip Thrust', muscle: 'hamstrings' },
+
+  // Calves
+  { key: 'standing_calf_raise', label: 'Standing Calf Raise', shortLabel: 'Calf Raise', muscle: 'calves' },
+  { key: 'seated_calf_raise', label: 'Seated Calf Raise', shortLabel: 'Seated Calf', muscle: 'calves' },
+  { key: 'donkey_calf_raise', label: 'Donkey Calf Raise', shortLabel: 'Donkey Calf', muscle: 'calves' },
 ];
 
 export const MUSCLE_DEFAULT_EXERCISE: Record<MuscleId, ExerciseKey> = {
@@ -162,6 +167,7 @@ export const MUSCLE_DEFAULT_EXERCISE: Record<MuscleId, ExerciseKey> = {
   core: 'cable_crunch',
   quads: 'smith_squat',
   hamstrings: 'romanian_deadlift',
+  calves: 'standing_calf_raise',
 };
 
 export function normalizeExerciseKey(
@@ -315,6 +321,7 @@ export const INITIAL_USERS: Record<UserId, UserTelemetry> = {
       core: { name: 'Core', hits: 1, last: '2d ago' },
       quads: { name: 'Quads', hits: 2, last: '3d ago' },
       hamstrings: { name: 'Hamstrings', hits: 1, last: '3d ago' },
+      calves: { name: 'Calves', hits: 1, last: '4d ago' },
     },
     exerciseLabels: { ...DEFAULT_EXERCISE_LABELS },
     progression: {
@@ -416,6 +423,7 @@ export const INITIAL_USERS: Record<UserId, UserTelemetry> = {
       core: { name: 'Core', hits: 1, last: '3d ago' },
       quads: { name: 'Quads', hits: 1, last: '4d ago' },
       hamstrings: { name: 'Hamstrings', hits: 0, last: '8d ago' },
+      calves: { name: 'Calves', hits: 0, last: '9d ago' },
     },
     exerciseLabels: { ...DEFAULT_EXERCISE_LABELS },
     progression: {
@@ -679,7 +687,13 @@ export function getWeeklyFlameStats(
   } else {
     const m = user.muscles;
     const base =
-      m.chest.hits + m.shoulders.hits + m.triceps.hits + m.biceps.hits + m.back.hits + m.core.hits;
+      m.chest.hits +
+      m.shoulders.hits +
+      m.triceps.hits +
+      m.biceps.hits +
+      m.back.hits +
+      m.core.hits +
+      m.calves.hits;
     const quads = m.quads.hits;
     const hams = m.hamstrings.hits;
     // When quads and hams are equal and non-zero, they most likely come from

@@ -249,6 +249,19 @@ def get_food_by_id(food_id: str, db_path: Path = DB_PATH) -> dict[str, Any] | No
     return dict(row) if row is not None else None
 
 
+def get_food_by_name(name: str, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+    """Fetch a single food catalog entry by case-insensitive exact name."""
+    cleaned = " ".join(name.strip().split())
+    if not cleaned:
+        return None
+    with _db_session(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM food_catalog WHERE lower(trim(name)) = lower(trim(?)) LIMIT 1;",
+            (cleaned,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def search_food_catalog(
     query: str,
     limit: int = 15,
