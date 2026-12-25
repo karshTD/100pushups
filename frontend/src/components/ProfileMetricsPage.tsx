@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Check, LogOut, Plus, Trash2 } from 'lucide-react';
 import { DAYS_OF_WEEK, ROUTINE_PRESETS, TRAINING_GOALS } from '../data/telemetry';
 import type {
   BodyType,
@@ -36,6 +36,8 @@ interface ProfileMetricsPageProps {
   onRenameUser: (userId: UserId, label: string) => void;
   onAddCustomExercise: (name: string, muscle: MuscleId, isBodyweight: boolean) => void;
   onDeleteCustomExercise: (key: string) => void;
+  authenticatedUserId?: UserId | null;
+  onSignOut?: () => void;
 }
 
 const MUSCLE_OPTIONS: { id: MuscleId; label: string }[] = [
@@ -73,8 +75,14 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
   onRenameUser,
   onAddCustomExercise,
   onDeleteCustomExercise,
+  authenticatedUserId,
+  onSignOut,
 }) => {
   const user = activeUserId === 'userB' ? userB : userA;
+  const isReadOnlyProfile =
+    authenticatedUserId != null && activeUserId !== authenticatedUserId;
+  const canEditUserA = !authenticatedUserId || authenticatedUserId === 'userA';
+  const canEditUserB = !authenticatedUserId || authenticatedUserId === 'userB';
   const userOptions: { value: UserId; label: string }[] = [
     { value: 'userA', label: userA.label },
     { value: 'userB', label: userB.label },
@@ -287,6 +295,7 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
               id="nickname-userA"
               type="text"
               maxLength={16}
+              disabled={!canEditUserA}
               value={nicknameA}
               onChange={(e) => {
                 setNicknameA(e.target.value);
@@ -300,7 +309,7 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
                 onRenameUser('userA', cleaned);
               }}
               placeholder="User A"
-              className="flex-1 min-w-0 min-h-[44px] bg-transparent text-right text-[15px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+              className="flex-1 min-w-0 min-h-[44px] bg-transparent text-right text-[15px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] disabled:opacity-60 focus:outline-none"
             />
           </label>
 
@@ -316,6 +325,7 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
               id="nickname-userB"
               type="text"
               maxLength={16}
+              disabled={!canEditUserB}
               value={nicknameB}
               onChange={(e) => {
                 setNicknameB(e.target.value);
@@ -329,7 +339,7 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
                 onRenameUser('userB', cleaned);
               }}
               placeholder="User B"
-              className="flex-1 min-w-0 min-h-[44px] bg-transparent text-right text-[15px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+              className="flex-1 min-w-0 min-h-[44px] bg-transparent text-right text-[15px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] disabled:opacity-60 focus:outline-none"
             />
           </label>
         </div>
@@ -689,13 +699,16 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
         <div className="flex flex-col gap-2">
           <button
             type="submit"
-            className="pressable w-full min-h-[52px] px-5 rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            disabled={isReadOnlyProfile}
+            className="pressable w-full min-h-[52px] px-5 rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             {savedNotice ? (
               <>
                 <Check className="w-5 h-5" strokeWidth={2.2} />
                 <span>Saved</span>
               </>
+            ) : isReadOnlyProfile ? (
+              <span>Read-Only (Sign in as {user.label} to edit)</span>
             ) : (
               <span>Save Profile Changes</span>
             )}
@@ -804,6 +817,30 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
           </div>
         )}
       </section>
+
+      {onSignOut && (
+        <section className="flex flex-col gap-2">
+          <h2 className="px-1 text-[13px] font-medium text-[var(--text-secondary)] uppercase tracking-[0.04em]">
+            Account
+          </h2>
+          <div className="rounded-[20px] bg-[var(--surface-1)] p-3 flex items-center justify-between gap-3">
+            <span className="px-1 text-[14px] text-[var(--text-secondary)]">
+              Signed in as{' '}
+              <span className="font-medium text-[var(--text-primary)]">
+                {authenticatedUserId === 'userB' ? userB.label : userA.label}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="pressable min-h-[42px] px-4 rounded-[12px] bg-[var(--accent-red)]/12 border border-[var(--accent-red)]/25 text-[var(--accent-red)] text-[14px] font-semibold inline-flex items-center gap-2 cursor-pointer shrink-0 hover:bg-[var(--accent-red)]/18"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={2} />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 };

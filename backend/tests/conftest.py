@@ -68,3 +68,25 @@ def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     orig_init_db(db_path)
     return db_path
+
+
+@pytest.fixture()
+def auth_as():
+    """Context helper to authenticate FastAPI TestClient as a given user_id in existing non-auth tests."""
+    from contextlib import contextmanager
+    import app.main as app_main
+    from app.auth import get_current_user_id
+
+    @contextmanager
+    def _auth_as(user_id: str = "user_a"):
+        prev = app_main.app.dependency_overrides.get(get_current_user_id)
+        app_main.app.dependency_overrides[get_current_user_id] = lambda: user_id
+        try:
+            yield
+        finally:
+            if prev is None:
+                app_main.app.dependency_overrides.pop(get_current_user_id, None)
+            else:
+                app_main.app.dependency_overrides[get_current_user_id] = prev
+
+    return _auth_as

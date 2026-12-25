@@ -296,6 +296,14 @@ export interface CoachSummaryResponse {
   fallback: boolean;
 }
 
+export interface AuthSessionResponse {
+  user_id: 'user_a' | 'user_b';
+}
+
+export interface LogoutResponse {
+  logged_out: boolean;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
@@ -306,6 +314,13 @@ export class ApiError extends Error {
     this.status = status;
     this.detail = detail;
   }
+}
+
+type UnauthorizedHandler = () => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
@@ -323,9 +338,18 @@ function buildUrl(path: string, query?: Record<string, string | number | undefin
   return `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+interface ApiRequestOptions {
+  skipAuthExpiredHandler?: boolean;
+}
+
+async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+  options?: ApiRequestOptions
+): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: 'include',
     headers: {
       ...(init?.body ? {'Content-Type': 'application/json'} : {}),
       ...(init?.headers ?? {}),
@@ -344,10 +368,38 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Ignore non-JSON error responses
     }
+    if (response.status === 401 && !options?.skipAuthExpiredHandler) {
+      unauthorizedHandler?.();
+    }
     throw new ApiError(response.status, detail);
   }
 
   return (await response.json()) as T;
+}
+
+export function login(username: string, password: string): Promise<AuthSessionResponse> {
+  return apiRequest<AuthSessionResponse>(
+    buildUrl('/api/auth/login'),
+    {
+      method: 'POST',
+      body: JSON.stringify({username, password}),
+    },
+    {skipAuthExpiredHandler: true}
+  );
+}
+
+export function logout(): Promise<LogoutResponse> {
+  return apiRequest<LogoutResponse>(
+    buildUrl('/api/auth/logout'),
+    {method: 'POST'},
+    {skipAuthExpiredHandler: true}
+  );
+}
+
+export function getCurrentUser(): Promise<AuthSessionResponse> {
+  return apiRequest<AuthSessionResponse>(buildUrl('/api/auth/me'), undefined, {
+    skipAuthExpiredHandler: true,
+  });
 }
 
 export function getUsers(): Promise<BackendUser[]> {

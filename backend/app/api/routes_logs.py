@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.validators import resolve_and_validate_date
+from app.auth import ensure_same_user, get_current_user_id
 from app.db.repositories import delete_food_log, get_food_by_id, get_user
 from app.services.food_engine import (
     DuplicateFoodError,
@@ -23,7 +24,7 @@ from app.services.gemini_service import (
 )
 from app.services.workout_engine import get_session_history, log_workout_session
 
-router = APIRouter(tags=["logs"])
+router = APIRouter(tags=["logs"], dependencies=[Depends(get_current_user_id)])
 
 
 class CustomFoodCreateRequest(BaseModel):
@@ -145,9 +146,13 @@ def parse_meal_endpoint(payload: MealParseRequest) -> dict[str, Any]:
 
 
 @router.post("/meals", status_code=status.HTTP_201_CREATED)
-def log_meal_endpoint(payload: MealLogRequest) -> dict[str, Any]:
+def log_meal_endpoint(
+    payload: MealLogRequest,
+    current_user_id: str = Depends(get_current_user_id),
+) -> dict[str, Any]:
     """Log a confirmed meal item with deterministic macro calculation."""
     cleaned_user_id = payload.user_id.strip()
+    ensure_same_user(cleaned_user_id, current_user_id)
     cleaned_food_id = payload.food_id.strip()
 
     if not cleaned_user_id or get_user(cleaned_user_id) is None:
@@ -216,8 +221,13 @@ def get_meals_endpoint(
 
 
 @router.delete("/meals/{user_id}/{log_id}")
-def delete_meal_endpoint(user_id: str, log_id: str) -> dict[str, Any]:
+def delete_meal_endpoint(
+    user_id: str,
+    log_id: str,
+    current_user_id: str = Depends(get_current_user_id),
+) -> dict[str, Any]:
     """Delete a meal log entry owned by user_id."""
+    ensure_same_user(user_id, current_user_id)
     if get_user(user_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -233,9 +243,14 @@ def delete_meal_endpoint(user_id: str, log_id: str) -> dict[str, Any]:
 
 
 @router.post("/workouts", status_code=status.HTTP_201_CREATED)
-def log_workout_endpoint(payload: WorkoutLogRequest) -> dict[str, Any]:
+def log_workout_endpoint(
+    payload: WorkoutLogRequest,
+    current_user_id: str = Depends(get_current_user_id),
+) -> dict[str, Any]:
     """Append a monotonically numbered workout session and its sets."""
-    if get_user(payload.user_id) is None:
+    cleaned_user_id = payload.user_id.strip()
+    ensure_same_user(cleaned_user_id, current_user_id)
+    if get_user(cleaned_user_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"User '{payload.user_id}' not found.",
@@ -243,7 +258,7 @@ def log_workout_endpoint(payload: WorkoutLogRequest) -> dict[str, Any]:
     resolved_date = resolve_and_validate_date(payload.session_date)
     try:
         return log_workout_session(
-            user_id=payload.user_id,
+            user_id=cleaned_user_id,
             sets=[item.model_dump() for item in payload.sets],
             session_date=resolved_date,
             notes=payload.notes,

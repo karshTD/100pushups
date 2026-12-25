@@ -39,11 +39,11 @@ def _seed_staple(db_path: Path) -> None:
     )
 
 
-def test_historical_date_hopping_and_macro_consistency(isolated_db: Path) -> None:
+def test_historical_date_hopping_and_macro_consistency(isolated_db: Path, auth_as) -> None:
     seed_history(db_path=isolated_db)
     create_user("user_b", "User B", "endomorph", 2400, 200.0, db_path=isolated_db)
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         for target_dt, expected_protein in (
             ("2026-09-16", 210.0),
             ("2026-09-28", 138.0),
@@ -83,11 +83,11 @@ def test_historical_date_hopping_and_macro_consistency(isolated_db: Path) -> Non
         assert cmp_data["user_b"]["nutrition"]["consumed_protein_g"] == 0.0
 
 
-def test_future_date_rejection_returns_422(isolated_db: Path) -> None:
+def test_future_date_rejection_returns_422(isolated_db: Path, auth_as) -> None:
     _seed_staple(isolated_db)
     create_user("user_a", "User A", "mesomorph", 2200, 120.0, db_path=isolated_db)
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         dash_res = client.get("/api/dashboard/user_a", params={"date": "2099-01-01"})
         assert dash_res.status_code == 422
 
@@ -115,14 +115,14 @@ def test_future_date_rejection_returns_422(isolated_db: Path) -> None:
         assert workout_res.status_code == 422
 
 
-def test_backdated_workout_chronological_ordering_and_heatmap(isolated_db: Path) -> None:
+def test_backdated_workout_chronological_ordering_and_heatmap(isolated_db: Path, auth_as) -> None:
     create_user("user_b", "User B", "endomorph", 2400, 200.0, db_path=isolated_db)
     today_dt = date.today()
     yesterday_dt = today_dt - timedelta(days=1)
     today_str = today_dt.isoformat()
     yesterday_str = yesterday_dt.isoformat()
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_b"), TestClient(app_main.app) as client:
         # Insert today's workout first, then backdate yesterday's workout second.
         res_today = client.post(
             "/api/workouts",
@@ -225,11 +225,11 @@ def test_streak_dual_log_bonus_and_two_day_gap_reset(isolated_db: Path) -> None:
     assert day_12["streak"]["tier_label"] == "spark"
 
 
-def test_over_target_protein_and_past_date_meal_deletion(isolated_db: Path) -> None:
+def test_over_target_protein_and_past_date_meal_deletion(isolated_db: Path, auth_as) -> None:
     _seed_staple(isolated_db)
     create_user("user_a", "User A", "mesomorph", 2200, 120.0, db_path=isolated_db)
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         m1 = client.post(
             "/api/meals",
             json={

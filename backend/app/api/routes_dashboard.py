@@ -3,15 +3,16 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
 from app.api.validators import resolve_and_validate_date
+from app.auth import ensure_same_user, get_current_user_id
 from app.db.repositories import create_user, get_user, list_users, update_user
 from app.services.analytics_service import compare_users, get_user_analytics
 from app.services.gemini_service import generate_coach_summary
 
-router = APIRouter(tags=["dashboard"])
+router = APIRouter(tags=["dashboard"], dependencies=[Depends(get_current_user_id)])
 
 
 class UserCreateRequest(BaseModel):
@@ -63,9 +64,13 @@ def list_users_endpoint() -> list[dict[str, Any]]:
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)
-def create_user_endpoint(payload: UserCreateRequest) -> dict[str, Any]:
+def create_user_endpoint(
+    payload: UserCreateRequest,
+    current_user_id: str = Depends(get_current_user_id),
+) -> dict[str, Any]:
     """Create a new user profile, returning 409 if user_id already exists."""
     cleaned_user_id = payload.user_id.strip()
+    ensure_same_user(cleaned_user_id, current_user_id)
     cleaned_name = payload.display_name.strip()
     cleaned_model = payload.body_model_type.strip()
 
@@ -134,8 +139,13 @@ def create_user_endpoint(payload: UserCreateRequest) -> dict[str, Any]:
 
 
 @router.patch("/users/{user_id}")
-def update_user_endpoint(user_id: str, payload: UserUpdateRequest) -> dict[str, Any]:
+def update_user_endpoint(
+    user_id: str,
+    payload: UserUpdateRequest,
+    current_user_id: str = Depends(get_current_user_id),
+) -> dict[str, Any]:
     """Update editable profile attributes and daily macro targets for user_id."""
+    ensure_same_user(user_id, current_user_id)
     if get_user(user_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -268,8 +278,10 @@ def generate_summary_endpoint(
     date_param: str | None = Query(default=None, alias="date"),
     target_date: str | None = Query(default=None),
     payload: SummaryRequest | None = Body(default=None),
+    current_user_id: str = Depends(get_current_user_id),
 ) -> dict[str, Any]:
     """Generate an AI coach Markdown summary grounded strictly in deterministic analytics."""
+    ensure_same_user(user_id, current_user_id)
     if get_user(user_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

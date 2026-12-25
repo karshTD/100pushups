@@ -63,6 +63,7 @@ class _FakeClient:
 def test_food_lookup_returns_macros_citations_and_no_db_writes(
     isolated_db: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
@@ -119,7 +120,7 @@ def test_food_lookup_returns_macros_citations_and_no_db_writes(
         ],
     )
 
-    with TestClient(app_main.app) as client:
+    with auth_as("lookup_u"), TestClient(app_main.app) as client:
         res = client.post("/api/foods/lookup", json={"query": "sattu paratha"})
 
     assert res.status_code == 200, res.text
@@ -151,6 +152,7 @@ def test_food_lookup_returns_macros_citations_and_no_db_writes(
 def test_food_lookup_falls_back_to_empty_sources_when_no_http_urls(
     isolated_db: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
@@ -178,7 +180,7 @@ def test_food_lookup_falls_back_to_empty_sources_when_no_http_urls(
         ],
     )
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         res = client.post("/api/foods/lookup", json={"query": "amul high protein lassi"})
 
     assert res.status_code == 200, res.text
@@ -190,10 +192,11 @@ def test_food_lookup_falls_back_to_empty_sources_when_no_http_urls(
 def test_food_lookup_rejects_empty_and_oversized_queries_with_422(
     isolated_db: Path,
     bad_query: str,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         res = client.post("/api/foods/lookup", json={"query": bad_query})
 
     assert res.status_code == 422, (bad_query, res.text)
@@ -202,11 +205,12 @@ def test_food_lookup_rejects_empty_and_oversized_queries_with_422(
 def test_food_lookup_missing_api_key_returns_503(
     isolated_db: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
     monkeypatch.setattr(gemini_service, "_get_gemini_config", lambda: (None, "gemini-test"))
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         res = client.post("/api/foods/lookup", json={"query": "paneer bhurji"})
 
     assert res.status_code == 503, res.text
@@ -216,6 +220,7 @@ def test_food_lookup_missing_api_key_returns_503(
 def test_food_lookup_rate_limit_returns_503(
     isolated_db: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
@@ -233,7 +238,7 @@ def test_food_lookup_rate_limit_returns_503(
         ],
     )
 
-    with TestClient(app_main.app) as client:
+    with auth_as("lookup_u"), TestClient(app_main.app) as client:
         res = client.post("/api/foods/lookup", json={"query": "sattu paratha"})
 
     assert res.status_code == 503, res.text
@@ -274,6 +279,7 @@ def test_food_lookup_malformed_model_json_returns_502(
     isolated_db: Path,
     monkeypatch: pytest.MonkeyPatch,
     bad_text: str,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
@@ -288,7 +294,7 @@ def test_food_lookup_malformed_model_json_returns_502(
         ],
     )
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         res = client.post("/api/foods/lookup", json={"query": "paneer bhurji"})
 
     assert res.status_code == 502, (bad_text, res.text)
@@ -297,6 +303,7 @@ def test_food_lookup_malformed_model_json_returns_502(
 
 def test_custom_catalog_persists_web_lookup_source_and_prevents_duplicates(
     isolated_db: Path,
+    auth_as,
 ) -> None:
     import app.main as app_main
 
@@ -312,7 +319,7 @@ def test_custom_catalog_persists_web_lookup_source_and_prevents_duplicates(
         "source": "web_lookup",
     }
 
-    with TestClient(app_main.app) as client:
+    with auth_as("user_a"), TestClient(app_main.app) as client:
         created = client.post("/api/catalog/custom", json=payload)
         assert created.status_code == 201, created.text
         body = created.json()
@@ -344,11 +351,11 @@ def test_custom_catalog_persists_web_lookup_source_and_prevents_duplicates(
         assert bad_source.status_code == 400, bad_source.text
 
 
-def test_workout_supports_calves_muscle_group(isolated_db: Path) -> None:
+def test_workout_supports_calves_muscle_group(isolated_db: Path, auth_as) -> None:
     import app.main as app_main
 
     create_user("calf_u", "Calf User", "mesomorph", 2200, 150.0, db_path=isolated_db)
-    with TestClient(app_main.app) as client:
+    with auth_as("calf_u"), TestClient(app_main.app) as client:
         res = client.post(
             "/api/workouts",
             json={

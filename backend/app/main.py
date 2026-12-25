@@ -6,7 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import routes_dashboard, routes_logs
+from app.api import routes_auth, routes_dashboard, routes_logs
+from app.auth import get_cors_origins
 from app.db.connection import init_db
 
 DUMBBELL_FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
@@ -34,22 +35,18 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:5173",
-        "http://127.0.0.1:3000",
-    ],
-    allow_origin_regex=r"https://.*\.ts\.net",
+    allow_origins=get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(routes_auth.router, prefix="/api")
 app.include_router(routes_logs.router, prefix="/api")
 app.include_router(routes_dashboard.router, prefix="/api")
 
 # Root aliases for convenience while keeping /api as the canonical documented surface.
+app.include_router(routes_auth.router, include_in_schema=False)
 app.include_router(routes_logs.router, include_in_schema=False)
 app.include_router(routes_dashboard.router, include_in_schema=False)
 

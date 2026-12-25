@@ -4,6 +4,7 @@ import { AiCoachDrawer } from './components/AiCoachDrawer';
 import { BodySilhouette } from './components/BodySilhouette';
 import { TodayWorkoutCard } from './components/TodayWorkoutCard';
 import { LogMealModal } from './components/LogMealModal';
+import { LoginScreen } from './components/LoginScreen';
 import { LogWorkoutModal } from './components/LogWorkoutModal';
 import { MacroRings } from './components/MacroRings';
 import { ProfileMetricsPage } from './components/ProfileMetricsPage';
@@ -21,11 +22,14 @@ import {
   compareUsers,
   createUser,
   deleteMeal,
+  getCurrentUser,
   getDashboard,
   getUsers,
   getWorkouts,
   logMeal,
+  logout,
   logWorkout,
+  setUnauthorizedHandler,
   updateUser,
   type BackendUser,
   type DashboardAnalyticsResponse,
@@ -449,7 +453,18 @@ function applyBackendProfile(
   };
 }
 
+function backendIdToSlot(userId: 'user_a' | 'user_b'): UserId {
+  return userId === 'user_b' ? 'userB' : 'userA';
+}
+
 export default function App() {
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>(
+    'checking'
+  );
+  const [authenticatedBackendId, setAuthenticatedBackendId] = useState<'user_a' | 'user_b' | null>(
+    null
+  );
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [users, setUsers] = useState<Record<UserId, UserTelemetry>>(() =>
     loadInitialUsersState()
   );
@@ -488,8 +503,66 @@ export default function App() {
   });
   const renameTimersRef = useRef<Partial<Record<UserId, number>>>({});
 
-  // Load backend profiles from SQLite on mount, bootstrapping default profiles if empty
+  const clearSessionState = (expired: boolean) => {
+    for (const timer of Object.values(renameTimersRef.current)) {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    }
+    renameTimersRef.current = {};
+    setAuthenticatedBackendId(null);
+    setUsersReady(false);
+    setUsers(loadInitialUsersState());
+    setSessionsA([]);
+    setSessionsB([]);
+    setAiDrawerOpen(false);
+    setMealModalOpen(false);
+    setWorkoutModalOpen(false);
+    setSessionExpired(expired);
+    setAuthStatus('unauthenticated');
+  };
+
+  // Register global 401 handler so expired sessions cleanly redirect back to LoginScreen.
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSessionState(true);
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, []);
+
+  // Verify existing HTTP-only session cookie on app boot.
+  useEffect(() => {
+    let cancelled = false;
+
+    const checkSession = async () => {
+      try {
+        const session = await getCurrentUser();
+        if (cancelled) return;
+        setAuthenticatedBackendId(session.user_id);
+        setProfile(backendIdToSlot(session.user_id));
+        setSessionExpired(false);
+        setAuthStatus('authenticated');
+      } catch (err) {
+        if (cancelled) return;
+        if (!(err instanceof ApiError && err.status === 401)) {
+          console.warn('Unable to verify session:', err);
+        }
+        setAuthenticatedBackendId(null);
+        setAuthStatus('unauthenticated');
+      }
+    };
+
+    void checkSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load backend profiles from SQLite after authentication, bootstrapping own profile if missing
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !authenticatedBackendId) return;
     let cancelled = false;
 
     const bootstrapAndLoadUsers = async () => {
@@ -534,29 +607,19 @@ export default function App() {
           },
         ];
 
-        if (list.length === 0) {
-          for (const payload of defaultPayloads) {
+        const ownExists = list.some((u) => u.user_id === authenticatedBackendId);
+        if (!ownExists) {
+          const ownPayload = defaultPayloads.find((p) => p.user_id === authenticatedBackendId);
+          if (ownPayload) {
             try {
-              await createUser(payload);
+              await createUser(ownPayload);
             } catch (err) {
               if (!(err instanceof ApiError && err.status === 409)) {
                 throw err;
               }
             }
+            list = await getUsers();
           }
-          list = await getUsers();
-        } else if (list.length === 1) {
-          const existingId = list[0].user_id;
-          const missingPayload =
-            existingId === 'user_b' ? defaultPayloads[0] : defaultPayloads[1];
-          try {
-            await createUser(missingPayload);
-          } catch (err) {
-            if (!(err instanceof ApiError && err.status === 409)) {
-              throw err;
-            }
-          }
-          list = await getUsers();
         }
 
         if (cancelled || list.length === 0) return;
@@ -586,7 +649,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authStatus, authenticatedBackendId]);
 
   const setSessionsForSlot = (slot: UserId, sessions: WorkoutSessionRecord[]) => {
     if (slot === 'userB') setSessionsB(sessions);
@@ -742,6 +805,10 @@ export default function App() {
   const handleRenameUser = (userId: UserId, nextLabel: string) => {
     const trimmed = nextLabel.trim().slice(0, 16);
     if (!trimmed) return;
+    const targetBackendId = backendUserIds[userId];
+    if (authenticatedBackendId && targetBackendId !== authenticatedBackendId) {
+      return;
+    }
     setUsers((prev) => ({
       ...prev,
       [userId]: {
@@ -753,7 +820,6 @@ export default function App() {
     if (existingTimer !== undefined) {
       window.clearTimeout(existingTimer);
     }
-    const targetBackendId = backendUserIds[userId];
     renameTimersRef.current[userId] = window.setTimeout(() => {
       void updateUser(targetBackendId, { display_name: trimmed }).catch((err) => {
         console.warn('Unable to persist nickname:', err);
@@ -771,6 +837,10 @@ export default function App() {
       fatTarget: number;
     }
   ) => {
+    const targetBackendId = backendUserIds[userId];
+    if (authenticatedBackendId && targetBackendId !== authenticatedBackendId) {
+      return;
+    }
     setUsers((prev) => ({
       ...prev,
       [userId]: {
@@ -782,7 +852,6 @@ export default function App() {
         fatTarget: updates.fatTarget,
       },
     }));
-    const targetBackendId = backendUserIds[userId];
     void updateUser(targetBackendId, {
       body_model_type: updates.metrics.bodyType,
       daily_calorie_target: updates.calorieTarget,
@@ -958,6 +1027,44 @@ export default function App() {
       // Ignore storage errors
     }
   };
+
+  const handleLoginSuccess = (userId: 'user_a' | 'user_b') => {
+    setAuthenticatedBackendId(userId);
+    setProfile(backendIdToSlot(userId));
+    setSessionExpired(false);
+    setAuthStatus('authenticated');
+  };
+
+  const handleLogout = () => {
+    void logout()
+      .catch((err) => {
+        console.warn('Logout request failed:', err);
+      })
+      .finally(() => {
+        clearSessionState(false);
+      });
+  };
+
+  if (authStatus === 'checking') {
+    return (
+      <div className="min-h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] flex items-center justify-center px-4">
+        <span className="text-[14px] font-medium">Loading session...</span>
+      </div>
+    );
+  }
+
+  if (authStatus === 'unauthenticated') {
+    return (
+      <LoginScreen
+        onLoginSuccess={handleLoginSuccess}
+        sessionExpired={sessionExpired}
+      />
+    );
+  }
+
+  const authenticatedSlotId = authenticatedBackendId
+    ? backendIdToSlot(authenticatedBackendId)
+    : null;
 
   const hasCustomLogs = customExercises.length > 0;
 
@@ -1189,6 +1296,8 @@ export default function App() {
               handleAddCustomExercise(name, muscle, isBw);
             }}
             onDeleteCustomExercise={handleDeleteCustomExercise}
+            authenticatedUserId={authenticatedSlotId}
+            onSignOut={handleLogout}
           />
         )}
       </main>

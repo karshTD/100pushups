@@ -119,7 +119,7 @@ def test_independent_session_counters(isolated_db: Path) -> None:
     assert b1["session_number"] == 1
 
 
-def test_fastapi_endpoints_smoke_and_isolation(isolated_db: Path) -> None:
+def test_fastapi_endpoints_smoke_and_isolation(isolated_db: Path, auth_as) -> None:
     _seed_test_food(isolated_db)
 
     with TestClient(app_main.app) as client:
@@ -127,102 +127,108 @@ def test_fastapi_endpoints_smoke_and_isolation(isolated_db: Path) -> None:
         assert health.status_code == 200
         assert health.json() == {"status": "ok"}
 
-        res_a = client.post(
-            "/api/users",
-            json={
-                "user_id": "user_a",
-                "display_name": "User A",
-                "body_model_type": "standard",
-                "daily_calorie_target": 2100,
-                "daily_protein_target_g": 150.0,
-            },
-        )
-        assert res_a.status_code == 201
+        with auth_as("user_a"):
+            res_a = client.post(
+                "/api/users",
+                json={
+                    "user_id": "user_a",
+                    "display_name": "User A",
+                    "body_model_type": "standard",
+                    "daily_calorie_target": 2100,
+                    "daily_protein_target_g": 150.0,
+                },
+            )
+            assert res_a.status_code == 201
 
-        dup_a = client.post(
-            "/api/users",
-            json={
-                "user_id": "user_a",
-                "display_name": "Duplicate",
-                "body_model_type": "standard",
-                "daily_calorie_target": 2100,
-                "daily_protein_target_g": 150.0,
-            },
-        )
-        assert dup_a.status_code == 409
+            dup_a = client.post(
+                "/api/users",
+                json={
+                    "user_id": "user_a",
+                    "display_name": "Duplicate",
+                    "body_model_type": "standard",
+                    "daily_calorie_target": 2100,
+                    "daily_protein_target_g": 150.0,
+                },
+            )
+            assert dup_a.status_code == 409
 
-        res_b = client.post(
-            "/api/users",
-            json={
-                "user_id": "user_b",
-                "display_name": "User B",
-                "body_model_type": "standard",
-                "daily_calorie_target": 2600,
-                "daily_protein_target_g": 180.0,
-            },
-        )
-        assert res_b.status_code == 201
+        with auth_as("user_b"):
+            res_b = client.post(
+                "/api/users",
+                json={
+                    "user_id": "user_b",
+                    "display_name": "User B",
+                    "body_model_type": "standard",
+                    "daily_calorie_target": 2600,
+                    "daily_protein_target_g": 180.0,
+                },
+            )
+            assert res_b.status_code == 201
 
-        client.post(
-            "/api/meals",
-            json={
-                "user_id": "user_a",
-                "food_id": "whey_isolate",
-                "quantity": 2.0,
-                "logged_date": "2026-02-10",
-            },
-        )
-        client.post(
-            "/api/workouts",
-            json={
-                "user_id": "user_b",
-                "sets": [
-                    {"exercise_id": "squat", "muscle_group": "legs", "weight_kg": 100.0, "reps": 5}
-                ],
-                "session_date": "2026-02-10",
-            },
-        )
+        with auth_as("user_a"):
+            client.post(
+                "/api/meals",
+                json={
+                    "user_id": "user_a",
+                    "food_id": "whey_isolate",
+                    "quantity": 2.0,
+                    "logged_date": "2026-02-10",
+                },
+            )
 
-        dash_missing = client.get("/api/dashboard/unknown_user")
-        assert dash_missing.status_code == 404
+        with auth_as("user_b"):
+            client.post(
+                "/api/workouts",
+                json={
+                    "user_id": "user_b",
+                    "sets": [
+                        {"exercise_id": "squat", "muscle_group": "legs", "weight_kg": 100.0, "reps": 5}
+                    ],
+                    "session_date": "2026-02-10",
+                },
+            )
 
-        dash_a = client.get("/api/dashboard/user_a", params={"target_date": "2026-02-10"})
-        assert dash_a.status_code == 200
-        payload_a = dash_a.json()
-        assert payload_a["user_id"] == "user_a"
-        assert payload_a["nutrition"]["consumed_calories"] == 240.0
-        assert payload_a["nutrition"]["consumed_carbs_g"] == 2.0
-        assert payload_a["nutrition"]["consumed_fat_g"] == 1.0
-        assert payload_a["progression"]["total_volume_kg"] == 0.0
+        with auth_as("user_a"):
+            dash_missing = client.get("/api/dashboard/unknown_user")
+            assert dash_missing.status_code == 404
 
-        meals_a = client.get("/api/meals/user_a", params={"target_date": "2026-02-10"})
-        assert meals_a.status_code == 200
-        meals_a_data = meals_a.json()
-        assert len(meals_a_data) == 1
-        assert meals_a_data[0]["food_id"] == "whey_isolate"
-        assert meals_a_data[0]["carbs_g"] == 2.0
-        assert meals_a_data[0]["fat_g"] == 1.0
+            dash_a = client.get("/api/dashboard/user_a", params={"target_date": "2026-02-10"})
+            assert dash_a.status_code == 200
+            payload_a = dash_a.json()
+            assert payload_a["user_id"] == "user_a"
+            assert payload_a["nutrition"]["consumed_calories"] == 240.0
+            assert payload_a["nutrition"]["consumed_carbs_g"] == 2.0
+            assert payload_a["nutrition"]["consumed_fat_g"] == 1.0
+            assert payload_a["progression"]["total_volume_kg"] == 0.0
 
-        meals_b = client.get("/api/meals/user_b", params={"target_date": "2026-02-10"})
-        assert meals_b.status_code == 200
-        assert meals_b.json() == []
+            meals_a = client.get("/api/meals/user_a", params={"target_date": "2026-02-10"})
+            assert meals_a.status_code == 200
+            meals_a_data = meals_a.json()
+            assert len(meals_a_data) == 1
+            assert meals_a_data[0]["food_id"] == "whey_isolate"
+            assert meals_a_data[0]["carbs_g"] == 2.0
+            assert meals_a_data[0]["fat_g"] == 1.0
 
-        patch_a = client.patch(
-            "/api/users/user_a",
-            json={"display_name": "Utkarsh", "daily_carbs_target_g": 220.0},
-        )
-        assert patch_a.status_code == 200
-        assert patch_a.json()["display_name"] == "Utkarsh"
-        assert patch_a.json()["daily_carbs_target_g"] == 220.0
+            meals_b = client.get("/api/meals/user_b", params={"target_date": "2026-02-10"})
+            assert meals_b.status_code == 200
+            assert meals_b.json() == []
 
-        cmp_res = client.get(
-            "/api/compare",
-            params={"user_a": "user_a", "user_b": "user_b", "target_date": "2026-02-10"},
-        )
-        assert cmp_res.status_code == 200
-        cmp_data = cmp_res.json()
-        assert cmp_data["user_a"]["nutrition"]["consumed_calories"] == 240.0
-        assert cmp_data["user_b"]["nutrition"]["consumed_calories"] == 0.0
-        assert cmp_data["deltas"]["calories_diff"] == 240.0
-        assert cmp_data["deltas"]["protein_diff_g"] == 50.0
-        assert cmp_data["deltas"]["total_volume_diff_kg"] == -500.0
+            patch_a = client.patch(
+                "/api/users/user_a",
+                json={"display_name": "Utkarsh", "daily_carbs_target_g": 220.0},
+            )
+            assert patch_a.status_code == 200
+            assert patch_a.json()["display_name"] == "Utkarsh"
+            assert patch_a.json()["daily_carbs_target_g"] == 220.0
+
+            cmp_res = client.get(
+                "/api/compare",
+                params={"user_a": "user_a", "user_b": "user_b", "target_date": "2026-02-10"},
+            )
+            assert cmp_res.status_code == 200
+            cmp_data = cmp_res.json()
+            assert cmp_data["user_a"]["nutrition"]["consumed_calories"] == 240.0
+            assert cmp_data["user_b"]["nutrition"]["consumed_calories"] == 0.0
+            assert cmp_data["deltas"]["calories_diff"] == 240.0
+            assert cmp_data["deltas"]["protein_diff_g"] == 50.0
+            assert cmp_data["deltas"]["total_volume_diff_kg"] == -500.0

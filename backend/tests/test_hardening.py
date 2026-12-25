@@ -133,10 +133,10 @@ def test_fallback_parser_preserves_units() -> None:
     assert kg_entries["paneer"] == (1.5, "kg")
 
 
-def test_profile_persistence_and_zero_targets(isolated_db: Path) -> None:
+def test_profile_persistence_and_zero_targets(isolated_db: Path, auth_as) -> None:
     import app.main as app_main
 
-    with TestClient(app_main.app) as client:
+    with auth_as("prof_a"), TestClient(app_main.app) as client:
         res = client.post(
             "/api/users",
             json={
@@ -187,18 +187,19 @@ def test_profile_persistence_and_zero_targets(isolated_db: Path) -> None:
         assert patch.json()["training_goal"] == "Strength"
 
         # Negative macro targets are rejected with 422.
-        neg = client.post(
-            "/api/users",
-            json={
-                "user_id": "neg_x",
-                "display_name": "Neg",
-                "body_model_type": "mesomorph",
-                "daily_calorie_target": 2000,
-                "daily_protein_target_g": 100.0,
-                "daily_carbs_target_g": -5.0,
-                "daily_fat_target_g": 0.0,
-            },
-        )
+        with auth_as("neg_x"):
+            neg = client.post(
+                "/api/users",
+                json={
+                    "user_id": "neg_x",
+                    "display_name": "Neg",
+                    "body_model_type": "mesomorph",
+                    "daily_calorie_target": 2000,
+                    "daily_protein_target_g": 100.0,
+                    "daily_carbs_target_g": -5.0,
+                    "daily_fat_target_g": 0.0,
+                },
+            )
         assert neg.status_code == 422
         neg2 = client.patch("/api/users/prof_a", json={"daily_fat_target_g": -1.0})
         assert neg2.status_code == 422
@@ -240,11 +241,11 @@ def test_bodyweight_storage_and_atomicity(isolated_db: Path) -> None:
     assert len(after) == before_count
 
 
-def test_days_window_bounds_and_min_date(isolated_db: Path) -> None:
+def test_days_window_bounds_and_min_date(isolated_db: Path, auth_as) -> None:
     import app.main as app_main
 
     create_user("win_user", "Win User", "mesomorph", 2000, 120.0, db_path=isolated_db)
-    with TestClient(app_main.app) as client:
+    with auth_as("win_user"), TestClient(app_main.app) as client:
         for bad_window in (0, 366, 1000000):
             res = client.get(
                 "/api/dashboard/win_user",
@@ -259,12 +260,12 @@ def test_days_window_bounds_and_min_date(isolated_db: Path) -> None:
         get_user_analytics("win_user", target_date="2026-12-07", days_window=1000000, db_path=isolated_db)
 
 
-def test_meal_unit_api_rejection(isolated_db: Path) -> None:
+def test_meal_unit_api_rejection(isolated_db: Path, auth_as) -> None:
     import app.main as app_main
 
     _seed_mass_and_volume(isolated_db)
     create_user("api_unit", "API Unit", "mesomorph", 2000, 120.0, db_path=isolated_db)
-    with TestClient(app_main.app) as client:
+    with auth_as("api_unit"), TestClient(app_main.app) as client:
         ok = client.post(
             "/api/meals",
             json={"user_id": "api_unit", "food_id": "indb_chapati_roti", "quantity": 2.0, "logged_date": "2026-12-01", "unit": "piece"},
