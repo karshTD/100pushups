@@ -4,7 +4,6 @@ import csv
 import json
 import math
 import re
-import sqlite3
 import sys
 import unicodedata
 from dataclasses import dataclass, field
@@ -15,11 +14,11 @@ import pandas as pd
 
 try:
     from app.config import CUSTOM_STAPLES_PATH, DB_PATH, RAW_DATA_DIR
-    from app.db.connection import get_connection, init_db
+    from app.db.connection import DBConnection, get_connection, init_db
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from app.config import CUSTOM_STAPLES_PATH, DB_PATH, RAW_DATA_DIR
-    from app.db.connection import get_connection, init_db
+    from app.db.connection import DBConnection, get_connection, init_db
 
 SOURCE_CUSTOM = "CUSTOM"
 SOURCE_IFCT = "ICMR_NIN_IFCT2017"
@@ -793,14 +792,14 @@ def load_packaged_foods(csv_path: Path) -> IngestionStats:
     return stats
 
 
-def upsert_all(conn: sqlite3.Connection, all_stats: list[IngestionStats]) -> None:
+def upsert_all(conn: DBConnection, all_stats: list[IngestionStats]) -> None:
     """Idempotently upsert all parsed food records inside a single transaction."""
     for stats in all_stats:
         conn.executemany(UPSERT_SQL, stats.records)
     conn.commit()
 
 
-def print_summary_and_samples(conn: sqlite3.Connection, all_stats: list[IngestionStats]) -> None:
+def print_summary_and_samples(conn: DBConnection, all_stats: list[IngestionStats]) -> None:
     """Print schema tables, ingestion counts, DB row counts, and 3 sample queries."""
     tables = [
         r["name"]

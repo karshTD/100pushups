@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 from pathlib import Path
+from typing import Any, Iterable, Sequence
 
 try:
     from app.config import DB_PATH
@@ -95,8 +97,181 @@ CREATE INDEX IF NOT EXISTS idx_workout_sets_user_session
 """
 
 
-def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
-    """Open a SQLite connection with Row factory and foreign keys enabled."""
+class RowAdapter:
+    """sqlite3.Row-compatible wrapper for libSQL tuple rows."""
+
+    __slots__ = ("_keys", "_values", "_index")
+
+    def __init__(self, keys: tuple[str, ...], values: Sequence[Any]) -> None:
+        self._keys = keys
+        self._values = tuple(values)
+        self._index = {key: idx for idx, key in enumerate(keys)}
+
+    def keys(self) -> tuple[str, ...]:
+        return self._keys
+
+    def __getitem__(self, key: int | slice | str) -> Any:
+        if isinstance(key, (int, slice)):
+            return self._values[key]
+        return self._values[self._index[key]]
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        idx = self._index.get(key)
+        return self._values[idx] if idx is not None else default
+
+    def __repr__(self) -> str:
+        return repr(dict(zip(self._keys, self._values)))
+
+
+class _LibSQLCursorAdapter:
+    """Wraps a libSQL cursor so rows behave identically to sqlite3.Row."""
+
+    def __init__(self, cursor: Any) -> None:
+        self._cursor = cursor
+        self._description = getattr(cursor, "description", None)
+        self._keys: tuple[str, ...] = (
+            tuple(col[0] for col in self._description) if self._description else ()
+        )
+
+    @property
+    def description(self) -> Any:
+        return self._description
+
+    @property
+    def rowcount(self) -> int:
+        return int(getattr(self._cursor, "rowcount", -1))
+
+    def _wrap_row(self, row: Any) -> Any:
+        if row is None or isinstance(row, (sqlite3.Row, RowAdapter, dict)) or not self._keys:
+            return row
+        return RowAdapter(self._keys, row)
+
+    def fetchone(self) -> Any:
+        return self._wrap_row(self._cursor.fetchone())
+
+    def fetchall(self) -> list[Any]:
+        return [self._wrap_row(row) for row in self._cursor.fetchall()]
+
+    def fetchmany(self, size: int | None = None) -> list[Any]:
+        rows = (
+            self._cursor.fetchmany()
+            if size is None
+            else self._cursor.fetchmany(size)
+        )
+        return [self._wrap_row(row) for row in rows]
+
+    def __iter__(self):
+        for row in self._cursor.fetchall():
+            yield self._wrap_row(row)
+
+
+class _NoopCursor:
+    """Returned when a redundant BEGIN is skipped on an already-open libSQL transaction."""
+
+    description: Any = None
+    rowcount: int = -1
+
+    def fetchone(self) -> None:
+        return None
+
+    def fetchall(self) -> list[Any]:
+        return []
+
+
+class LibSQLConnectionAdapter:
+    """Thin adapter exposing a sqlite3-compatible API over a libsql connection."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    @property
+    def in_transaction(self) -> bool:
+        return bool(getattr(self._conn, "in_transaction", False))
+
+    def execute(self, sql: str, parameters: Sequence[Any] | None = None) -> Any:
+        normalized = sql.strip().upper()
+        if (
+            normalized in ("BEGIN", "BEGIN;", "BEGIN IMMEDIATE", "BEGIN IMMEDIATE;")
+            and self.in_transaction
+        ):
+            return _NoopCursor()
+        if parameters is None:
+            cursor = self._conn.execute(sql)
+        else:
+            cursor = self._conn.execute(sql, tuple(parameters))
+        return _LibSQLCursorAdapter(cursor)
+
+    def executemany(
+        self,
+        sql: str,
+        seq_of_parameters: Iterable[Sequence[Any]],
+    ) -> Any:
+        rows = [tuple(params) for params in seq_of_parameters]
+        if not rows:
+            return _NoopCursor()
+        return _LibSQLCursorAdapter(self._conn.executemany(sql, rows))
+
+    def executescript(self, sql_script: str) -> None:
+        for statement in _split_sql_statements(sql_script):
+            self.execute(statement)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+DBConnection = sqlite3.Connection | LibSQLConnectionAdapter
+
+
+def _split_sql_statements(sql_script: str) -> list[str]:
+    return [stmt.strip() for stmt in sql_script.split(";") if stmt.strip()]
+
+
+def get_turso_credentials() -> tuple[str, str] | None:
+    """Return (TURSO_DATABASE_URL, TURSO_AUTH_TOKEN) when both are configured."""
+    url = os.getenv("TURSO_DATABASE_URL", "").strip()
+    token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+    if url and token:
+        return url, token
+    return None
+
+
+def is_turso_configured() -> bool:
+    """Return True when both Turso environment variables are set."""
+    return get_turso_credentials() is not None
+
+
+def is_integrity_error(exc: BaseException) -> bool:
+    """Return True for SQLite or libSQL UNIQUE/PRIMARY KEY/FOREIGN KEY constraint violations."""
+    if isinstance(exc, sqlite3.IntegrityError):
+        return True
+    message = str(exc).lower()
+    return "constraint failed" in message or "integrity error" in message
+
+
+def get_connection(db_path: Path = DB_PATH) -> DBConnection:
+    """Open a Turso libSQL connection when configured, otherwise local SQLite."""
+    turso_creds = get_turso_credentials()
+    if turso_creds is not None:
+        import libsql
+
+        url, token = turso_creds
+        raw_conn = libsql.connect(database=url, auth_token=token)
+        adapter = LibSQLConnectionAdapter(raw_conn)
+        adapter.execute("PRAGMA foreign_keys = ON;")
+        return adapter
+
     resolved = Path(db_path).resolve()
     resolved.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(resolved))
@@ -105,7 +280,7 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
     return conn
 
 
-def _ensure_column_migrations(conn: sqlite3.Connection) -> None:
+def _ensure_column_migrations(conn: DBConnection) -> None:
     """Safely add profile/macro columns to legacy databases and backfill existing food logs."""
     user_cols = {row["name"] for row in conn.execute("PRAGMA table_info(users);").fetchall()}
     if "daily_carbs_target_g" not in user_cols:
@@ -163,10 +338,11 @@ def _ensure_column_migrations(conn: sqlite3.Connection) -> None:
 
 
 def init_db(db_path: Path = DB_PATH) -> None:
-    """Initialize all SQLite tables and indexes if they do not already exist."""
+    """Initialize all SQLite / Turso tables and indexes if they do not already exist."""
     conn = get_connection(db_path)
     try:
-        conn.executescript(SCHEMA_SQL)
+        for statement in _split_sql_statements(SCHEMA_SQL):
+            conn.execute(statement)
         _ensure_column_migrations(conn)
         conn.commit()
     finally:

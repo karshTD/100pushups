@@ -18,6 +18,8 @@ import app.db.repositories as repositories
 def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Shared isolated SQLite DB fixture for all backend tests."""
     db_path = tmp_path / "test.db"
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
     orig_get_connection = db_connection.get_connection
     orig_init_db = db_connection.init_db
 

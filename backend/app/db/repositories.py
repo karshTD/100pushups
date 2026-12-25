@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -9,7 +8,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from app.config import DB_PATH
-from app.db.connection import get_connection
+from app.db.connection import DBConnection, get_connection
 
 
 def _utc_now_iso() -> str:
@@ -21,7 +20,7 @@ def _escape_like(value: str) -> str:
 
 
 @contextmanager
-def _db_session(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
+def _db_session(db_path: Path = DB_PATH) -> Iterator[DBConnection]:
     conn = get_connection(db_path)
     try:
         yield conn
@@ -511,7 +510,7 @@ def create_workout_session(
     return dict(row)
 
 
-def _workout_set_columns(conn: sqlite3.Connection) -> set[str]:
+def _workout_set_columns(conn: DBConnection) -> set[str]:
     return {row["name"] for row in conn.execute("PRAGMA table_info(workout_sets);").fetchall()}
 
 

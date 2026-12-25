@@ -1,6 +1,13 @@
 data/*.db
+backend/data/*.db
 .env
+backend/.env
+frontend/.env
+*.log
 __pycache__/
+.pytest_cache/
 node_modules/
 .venv/
+backend/.venv/
+frontend/dist/
 *.lnk

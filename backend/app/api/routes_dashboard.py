@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
@@ -8,6 +7,7 @@ from pydantic import BaseModel
 
 from app.api.validators import resolve_and_validate_date
 from app.auth import ensure_same_user, get_current_user_id
+from app.db.connection import is_integrity_error
 from app.db.repositories import create_user, get_user, list_users, update_user
 from app.services.analytics_service import compare_users, get_user_analytics
 from app.services.gemini_service import generate_coach_summary
@@ -131,11 +131,13 @@ def create_user_endpoint(
             weekly_schedule=payload.weekly_schedule,
             notes=payload.notes,
         )
-    except sqlite3.IntegrityError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"User '{cleaned_user_id}' already exists.",
-        ) from exc
+    except Exception as exc:
+        if is_integrity_error(exc):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"User '{cleaned_user_id}' already exists.",
+            ) from exc
+        raise
 
 
 @router.patch("/users/{user_id}")
