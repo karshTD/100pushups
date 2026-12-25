@@ -26,13 +26,14 @@ interface ProfileMetricsPageProps {
   onSaveProfile: (
     userId: UserId,
     updates: {
+      displayName?: string;
       metrics: UserMetrics;
       proteinTarget: number;
       calorieTarget: number;
       carbsTarget: number;
       fatTarget: number;
     }
-  ) => void;
+  ) => Promise<void> | void;
   onRenameUser: (userId: UserId, label: string) => void;
   onAddCustomExercise: (name: string, muscle: MuscleId, isBodyweight: boolean) => void;
   onDeleteCustomExercise: (key: string) => void;
@@ -116,6 +117,8 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
   });
   const [notes, setNotes] = useState(user.metrics.notes);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const [newExName, setNewExName] = useState('');
   const [newExMuscle, setNewExMuscle] = useState<MuscleId>('chest');
@@ -198,8 +201,10 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
     setSavedNotice(false);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError(null);
+    setSavedNotice(false);
     const safeWeight =
       Number.isFinite(wNum) && wNum > 20 ? Number(wNum.toFixed(1)) : user.metrics.weightKg;
     const safeHeight =
@@ -225,27 +230,42 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
         ? Math.round(Number(fatTarget))
         : user.fatTarget;
 
-    onSaveProfile(activeUserId, {
-      metrics: {
-        weightKg: safeWeight,
-        heightCm: safeHeight,
-        age,
-        bodyFatPct: safeBodyFat,
-        bodyType,
-        goal,
-        routineName: routineName.trim() || 'Custom Routine',
-        daysPerWeek,
-        weeklySchedule,
-        notes: notes.trim(),
-      },
-      proteinTarget: safeProtein,
-      calorieTarget: safeCalories,
-      carbsTarget: safeCarbs,
-      fatTarget: safeFat,
-    });
+    const currentNickname =
+      (activeUserId === 'userB' ? nicknameB : nicknameA).trim().slice(0, 16) || user.label;
 
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2600);
+    setSaving(true);
+    try {
+      await onSaveProfile(activeUserId, {
+        displayName: currentNickname,
+        metrics: {
+          weightKg: safeWeight,
+          heightCm: safeHeight,
+          age,
+          bodyFatPct: safeBodyFat,
+          bodyType,
+          goal,
+          routineName: routineName.trim() || 'Custom Routine',
+          daysPerWeek,
+          weeklySchedule,
+          notes: notes.trim(),
+        },
+        proteinTarget: safeProtein,
+        calorieTarget: safeCalories,
+        carbsTarget: safeCarbs,
+        fatTarget: safeFat,
+      });
+
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2600);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to save profile changes. Please try again.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCreateExercise = () => {
@@ -697,9 +717,17 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
 
         {/* Single Filled Primary Button */}
         <div className="flex flex-col gap-2">
+          {saveError && (
+            <div
+              role="alert"
+              className="rounded-[12px] bg-[var(--accent-red)]/12 border border-[var(--accent-red)]/30 px-3.5 py-2.5 text-[13px] leading-[18px] text-[var(--accent-red)]"
+            >
+              {saveError}
+            </div>
+          )}
           <button
             type="submit"
-            disabled={isReadOnlyProfile}
+            disabled={isReadOnlyProfile || saving}
             className="pressable w-full min-h-[52px] px-5 rounded-[12px] bg-[var(--accent)] text-[var(--accent-on)] text-[17px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             {savedNotice ? (
@@ -707,6 +735,8 @@ export const ProfileMetricsPage: React.FC<ProfileMetricsPageProps> = ({
                 <Check className="w-5 h-5" strokeWidth={2.2} />
                 <span>Saved</span>
               </>
+            ) : saving ? (
+              <span>Saving...</span>
             ) : isReadOnlyProfile ? (
               <span>Read-Only (Sign in as {user.label} to edit)</span>
             ) : (

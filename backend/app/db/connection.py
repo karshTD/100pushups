@@ -268,9 +268,7 @@ def get_connection(db_path: Path = DB_PATH) -> DBConnection:
 
         url, token = turso_creds
         raw_conn = libsql.connect(database=url, auth_token=token)
-        adapter = LibSQLConnectionAdapter(raw_conn)
-        adapter.execute("PRAGMA foreign_keys = ON;")
-        return adapter
+        return LibSQLConnectionAdapter(raw_conn)
 
     resolved = Path(db_path).resolve()
     resolved.parent.mkdir(parents=True, exist_ok=True)

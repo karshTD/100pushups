@@ -827,32 +827,28 @@ export default function App() {
     }, 400);
   };
 
-  const handleSaveProfile = (
+  const handleSaveProfile = async (
     userId: UserId,
     updates: {
+      displayName?: string;
       metrics: UserMetrics;
       proteinTarget: number;
       calorieTarget: number;
       carbsTarget: number;
       fatTarget: number;
     }
-  ) => {
+  ): Promise<void> => {
     const targetBackendId = backendUserIds[userId];
     if (authenticatedBackendId && targetBackendId !== authenticatedBackendId) {
-      return;
+      throw new Error('You can only edit your own profile.');
     }
-    setUsers((prev) => ({
-      ...prev,
-      [userId]: {
-        ...prev[userId],
-        metrics: updates.metrics,
-        proteinTarget: updates.proteinTarget,
-        calorieTarget: updates.calorieTarget,
-        carbsTarget: updates.carbsTarget,
-        fatTarget: updates.fatTarget,
-      },
-    }));
-    void updateUser(targetBackendId, {
+    const existingTimer = renameTimersRef.current[userId];
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      delete renameTimersRef.current[userId];
+    }
+    const updatedRemote = await updateUser(targetBackendId, {
+      ...(updates.displayName ? { display_name: updates.displayName } : {}),
       body_model_type: updates.metrics.bodyType,
       daily_calorie_target: updates.calorieTarget,
       daily_protein_target_g: updates.proteinTarget,
@@ -867,9 +863,11 @@ export default function App() {
       days_per_week: updates.metrics.daysPerWeek,
       weekly_schedule: updates.metrics.weeklySchedule,
       notes: updates.metrics.notes,
-    }).catch((err) => {
-      console.warn('Unable to persist profile targets:', err);
     });
+    setUsers((prev) => ({
+      ...prev,
+      [userId]: applyBackendProfile(prev[userId], updatedRemote),
+    }));
   };
 
   const handleLogMeal = async (
