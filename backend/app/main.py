@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -14,7 +16,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import routes_auth, routes_dashboard, routes_logs
 from app.auth import get_cors_origins
-from app.db.connection import init_db
+from app.db.connection import init_db, is_turso_configured
+
+logger = logging.getLogger(__name__)
 
 DUMBBELL_FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <rect width="64" height="64" rx="16" fill="#0B0B0D"/>
@@ -30,7 +34,13 @@ DUMBBELL_FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 6
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    init_db()
+    try:
+        init_db()
+    except Exception:
+        logger.exception("Database initialization failed during startup.")
+        # Avoid killing serverless cold starts when running on Vercel; routes will surface DB errors explicitly.
+        if os.getenv("VERCEL") != "1":
+            raise
     yield
 
 
@@ -61,6 +71,12 @@ app.include_router(routes_dashboard.router, include_in_schema=False)
 def health_check() -> dict[str, str]:
     """Return service health status."""
     return {"status": "ok"}
+
+
+@app.get("/api/health")
+def api_health_check() -> dict[str, str]:
+    """Return service health status and active DB backend."""
+    return {"status": "ok", "db": "turso" if is_turso_configured() else "sqlite"}
 
 
 @app.get("/favicon.ico", include_in_schema=False)
